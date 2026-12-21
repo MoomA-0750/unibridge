@@ -31,7 +31,7 @@
 **添字は残した**。編集時のパス（`m_BlendShapeWeights.Array.data[0]`）と
 対応づけられる情報を消すと、値がおかしい時に追えなくなるため。
 
-## 検証結果（gco実機・実アバター）
+## 検証結果（linux-host実機・実アバター）
 
 ### 名前が出るようになった
 
@@ -66,7 +66,7 @@ Blend Shape Weights      [1 件]
 
 ### 実ブラウザでの確認
 
-Claude in Chrome経由でgcoのfrontend（`http://general-console.tailnet.example:3000`）を開き、
+Claude in Chrome経由でlinux-hostのfrontend（`http://unity-host.example.net:3000`）を開き、
 Hierarchyから`Body`を選択して確認:
 
 ```

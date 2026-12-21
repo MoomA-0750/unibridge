@@ -5,7 +5,9 @@ process.env.UNITY_DAEMON_MODE = "batch";
 import { execFileSync } from "child_process";
 
 const { setCurrentProject, getCurrentProject } = await import("../src/projects/manager.js");
-setCurrentProject("plum-avatar-testproj");
+const testProject = process.env.UNIBRIDGE_TEST_PROJECT;
+if (!testProject) throw new Error("Set UNIBRIDGE_TEST_PROJECT to a disposable test project ID");
+setCurrentProject(testProject);
 const proj = getCurrentProject()!;
 
 const { listHistory, planRevert, revertToEntry } = await import("../src/history/store.js");

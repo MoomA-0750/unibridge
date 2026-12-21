@@ -3,7 +3,7 @@
 //   SCENE=<Assets/...unity> で Scene の配信のシーンを決める（OBJECT のシーンの物にも使う）
 //   開いてから hello・最初の config・最初の1枚が届くまでも出す（startup）
 const [project, W, H, SEC] = [process.argv[2], +process.argv[3], +process.argv[4], +(process.argv[5] ?? 20)];
-const BASE = process.env.BASE ?? "http://to-fu:3000";
+const BASE = process.env.BASE ?? "http://127.0.0.1:3000";
 const OBJECT = process.env.OBJECT ?? "";
 const SCENE = process.env.SCENE ?? "";
 const hdr = { "X-Unibridge-Project": project };

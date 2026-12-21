@@ -18,3 +18,24 @@ dev/**/probe/unity.log
 # 常駐アプリ（.NET）の生成物
 app/bin/
 app/obj/
+
+# AI 評価の生ログ（会話・プロジェクト名・実行環境の情報を含む）
+packages/backend/assistant/evals/results/
+
+# Local diagnostic captures and project backups (may contain private project data)
+/abr-1.png
+/abr-2.png
+/dev/done/editor-tool-integration/backup-before-probe/
+/dev/done/editor-tool-integration/probe/l3*-shots/
+/dev/done/editor-tool-integration/probe/report*.txt
+/dev/done/editor-tool-integration/probe/l3b-window-types.txt
+
+# 特定環境への反映・動作確認用（ローカル専用）
+/scripts/package/tofu/
+/scripts/deploy-tofu-lib.sh
+/scripts/shelf-win.sh
+/scripts/package/try-app.ps1
+/scripts/package/try-app-ui.ps1
+/scripts/package/try-start.ps1
+/scripts/package/try-stop.ps1
+/dev/tofu/

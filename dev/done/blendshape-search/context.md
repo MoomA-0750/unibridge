@@ -34,7 +34,7 @@
 
 ## 【実測済み】2026-08-02 に測った事実（推測ではない）
 
-`Plum/Body`（SkinnedMeshRenderer、`plum-avatar-testproj` の `base 1.unity`）。
+`Plum/Body`（SkinnedMeshRenderer、`sample-avatar-testproj` の `base 1.unity`）。
 0章は一時的な調査コードで `SerializedProperty.prefabOverride` をダンプして計測した。
 **調査コードはコミットしていない。**
 
@@ -165,7 +165,7 @@ Unity本体も素のオブジェクトでは太字を出さないので挙動と
 
 ## 検証環境
 
-- gco（Fedora Linux 44）。`~/Documents/git-cloned/plum-avatar-testproj`
+- linux-host（Fedora Linux 44）。`~/Documents/git-cloned/sample-avatar-testproj`
 - 検証対象: `base 1.unity` の `Plum/Body`（BlendShape 756件、うち既定値以外2件）
 - **表情を作り込んだPrefab/シーンでの確認は未実施**（非既定値が数十件並んだときの
   UIは誰も見ていない。Vaultの実装候補にも挙がっている項目）

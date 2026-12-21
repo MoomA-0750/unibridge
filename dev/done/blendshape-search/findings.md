@@ -2,7 +2,7 @@
 
 ## 2026-08-02
 
-検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj` /
+検証環境: linux-host / `~/Documents/git-cloned/sample-avatar-testproj` /
 シーン `Assets/Scene/base 1.unity` の `Plum/Body` /
 Prefab `Assets/Amatousagi/Plum/Plum-edit-base.prefab`
 

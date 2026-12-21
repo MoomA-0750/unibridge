@@ -5,7 +5,7 @@
 // 変わったときだけその前に設定を送る（routes/preview.ts）。映し方は2通り:
 //
 //   - **WebCodecs**（https・localhost）: 1枚ずつデコードして canvas に描く。遅延が一番小さい
-//   - **MSE**（http）: WebCodecs は安全な接続でしか使えない。tofu へ Tailscale の IP で
+//   - **MSE**（http）: WebCodecs は安全な接続でしか使えない。検証機 へ Tailscale の IP で
 //     http のまま繋いでいると WebCodecs は無い。MSE は http でも使えるので、1枚ずつ
 //     fMP4 に包んで <video> に流す
 //

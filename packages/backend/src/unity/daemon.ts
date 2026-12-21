@@ -1015,7 +1015,7 @@ function createDaemon() {
   /**
    * Windows で、そのプロジェクトを開いている Unity を探す（lsof が無いので、起動引数の -projectPath で引く）。
    * ★Windows では探さずに起動していて、backend を作り直したあと前の常駐が残っていると、新しい常駐が
-   *   「another Unity instance is running with this project open」で起動できなかった（2026-11-19、tofu の salt-avatar）。
+   *   「another Unity instance is running with this project open」で起動できなかった（2026-11-19、検証用アバタープロジェクト）。
    *   うちが起動した常駐（-executeMethod UnibridgeTools.StartDaemon）だけを「うちの」とする
    */
   function findLockHolderWin32(projectPath: string): { pid: number; ours: boolean } | null {
@@ -1178,7 +1178,7 @@ function createDaemon() {
         // ツールの窓・浮かせた窓・進捗の窓が本人の画面に出ていた）
         (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
     // ★見えないデスクトップの起動役（PowerShell）は、切り離すとコンソールが無く、1行目も動かずに 0 で終わる。
-    //   GUI モードの常駐が毎回「起動の途中で終わった」になり、Unity のログも残らなかった（2026-11-06、tofu）。
+    //   GUI モードの常駐が毎回「起動の途中で終わった」になり、Unity のログも残らなかった（2026-11-06、検証機）。
     //   起動役は切り離さずに起動し、Unity を道連れにしないよう起動役に伝える（UNIBRIDGE_HIDDEN_RESIDENT）。
     //   Node のジョブは子の子（Unity）を持たないので、backend が起動し直しても Unity は残る
     const viaWrapper = !isLinux && cmd !== config.unityEditorPath;
@@ -1187,7 +1187,7 @@ function createDaemon() {
     reportLog("unity", `[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
 
     // ★起動役（PowerShell）の標準出力・エラーはファイルに残す。起動役が Unity を起こす前に終わると、
-    //   Unity のログも無く、理由がどこにも残らなかった（2026-11-06、tofu）。ファイルなら backend の終了を妨げない
+    //   Unity のログも無く、理由がどこにも残らなかった（2026-11-06、検証機）。ファイルなら backend の終了を妨げない
     const wrapperLogPath = viaWrapper ? path.join(config.screenshotDir, "unity-daemon-launcher.log") : null;
     let wrapperLogFd: number | null = null;
     if (wrapperLogPath) {
@@ -1211,7 +1211,7 @@ function createDaemon() {
       // - Linuxでは xvfb-run 経由でUnityが孫になるため、プロセスグループを作ってまとめて落とせるようにする
       // - ★Windows では Node（libuv）が子をジョブオブジェクトに入れ、親が終わると子も終わらせる。
       //   切り離さないと、開発中に backend が起動し直すたびに常駐の Unity も止まり、20秒かけて
-      //   起動し直していた（2026-11-01、tofu の記録で約20回）。切り離した子はジョブに入らない。
+      //   起動し直していた（2026-11-01、検証機 の記録で約20回）。切り離した子はジョブに入らない。
       //   Unity は窓のプログラムなので、切り離しても黒い窓は出ない（windowsHide も付けている）
       // 取り込み・アップロードで別に起動する Unity（process.ts）は切り離さない。生き残ると
       // プロジェクトの錠を握ったまま、次に起動する Unity とぶつかるため（止まった仕事は失敗として知らせる）

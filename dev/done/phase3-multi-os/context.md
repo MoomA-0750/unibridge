@@ -3,13 +3,13 @@
 ## 背景・制約
 
 Phase 3の3項目（自動プレビューモード再検討／複数OS完全対応／VRChatアバターアップロード連携）のうち、
-ユーザーが最優先に選んだのが「複数OS完全対応の仕上げ」。対象は gco（Fedora Linux 44）。
+ユーザーが最優先に選んだのが「複数OS完全対応の仕上げ」。対象は linux-host（Fedora Linux 44）。
 
-**重要な制約**: このセッションは to-fu（Windows）上で動いており、gco 上でコードを実際に実行して
+**重要な制約**: このセッションは windows-host（Windows）上で動いており、linux-host 上でコードを実際に実行して
 検証することはできない。そのため今回は:
 1. 静的コードレビューで Windows 固有の前提を洗い出す
 2. 修正できるもの（コードだけで直せる/どちらのOSでも安全に動く）はその場で直す
-3. 実機検証が必要な項目は明確にリストアップし、次にgco上で動くセッションに引き継ぐ
+3. 実機検証が必要な項目は明確にリストアップし、次にlinux-host上で動くセッションに引き継ぐ
 
 という進め方を取る。
 
@@ -34,7 +34,7 @@ Phase 3の3項目（自動プレビューモード再検討／複数OS完全対�
    決め打ちだった。`os.platform()` で分岐し、Linux では
    `$XDG_DATA_HOME`（既定 `~/.local/share`）・`$XDG_CONFIG_HOME`（既定 `~/.config`）
    配下の `VRChatCreatorCompanion/settings.json` を候補に追加。
-   **未検証**: gco実機でALCOMの実際の設定ファイルパスを確認できていない
+   **未検証**: linux-host実機でALCOMの実際の設定ファイルパスを確認できていない
    （.NETの`SpecialFolder.LocalApplicationData`のLinux解決先からの推測）。
    見つからなくても `syncAlcomRepos()` は単に0件を返すだけで、ユーザーレジストリの
    手動追加にフォールバックできるため fail-safe ではある。
@@ -43,18 +43,18 @@ Phase 3の3項目（自動プレビューモード再検討／複数OS完全対�
    `/usr/bin/unity-editor`（Unity Hub経由インストールでは実在しないパス）だったのを
    `~/Unity/Hub/Editor/<version>/Editor/Unity` 形式の例に修正（コメントのみ、実害はない）。
 
-### 実機検証が必要（gco上での次セッションに引き継ぎ）
+### 実機検証が必要（linux-host上での次セッションに引き継ぎ）
 
-- **`-force-vulkan` + `xvfb-run` の組み合わせが gco で実際に動くか**。Xvfb はGPUを
+- **`-force-vulkan` + `xvfb-run` の組み合わせが linux-host で実際に動くか**。Xvfb はGPUを
   提供しないヘッドレスXサーバーなので、Vulkanの初期化にはMesaのソフトウェア実装
-  （lavapipe）等が必要。gcoにその環境が無ければ Unity起動自体が失敗する可能性がある。
+  （lavapipe）等が必要。linux-hostにその環境が無ければ Unity起動自体が失敗する可能性がある。
   対処法の候補（要実測して判断）: `-force-vulkan`を外す／`-nographics`を使う／
   lavapipeをインストールする、など。
 - **ALCOM/VCC設定ファイルの実際のパス**（上記3番）。
-- **`vrc-get`のインストール方法・PATH解決**が gco で実際に機能するか
+- **`vrc-get`のインストール方法・PATH解決**が linux-host で実際に機能するか
   （`findVrcget()`は`vrc-get`/`vrc-get.exe`をPATHで試した後 `~/.cargo/bin/vrc-get`に
   フォールバックする実装で、コード上はLinuxでも動くはずだが未検証）。
-- **Unity Editor自体のgcoへのインストール**（Hub経由か手動か、バージョン一致）。
+- **Unity Editor自体のlinux-hostへのインストール**（Hub経由か手動か、バージョン一致）。
 - ファイルシステムの大文字小文字区別の違い（Linuxは区別する）によって、
   Windows開発時に見えなかった `.unity`/`.prefab` 等の拡張子大文字小文字ミスマッチが
   露見する可能性（現状コードは`.toLowerCase()`や`endsWith(".unity")`等

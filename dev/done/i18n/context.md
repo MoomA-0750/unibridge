@@ -1,7 +1,7 @@
 # Context — S9 英語対応（着手前に分かっていること）
 
 親: `dev/done/usage-feedback-2026-08/`（S9）／元メモ p.13-14
-対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-13
+対象リポジトリ: unibridge / 作業機: linux-host / 起票 2026-08-13
 
 ---
 

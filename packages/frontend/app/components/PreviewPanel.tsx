@@ -45,7 +45,7 @@ import { Icon } from "./Icon";
  *
  * 画素数の上限は従来と同じにする。実測（`dev/done/preview-stream/findings.md`）で
  * Unity側の1枚の費用は 640x360で約16ms・10KB、960x540で約26ms・19KB、
- * 1280x720で約82ms・31KB だった。2026-11-02 に tofu で測り直すと、常駐への往復込みで
+ * 1280x720で約82ms・31KB だった。2026-11-02 に 検証機 で測り直すと、常駐への往復込みで
  * 960x544 が約17ms、1280x720 が約25ms、1920x1080 が約31ms。30fps に収まる
  * 以前は **1280x720 相当の画素数まで**にしていたが、画素の細かい画面で広いパネルだと縮めて流すことになり、
  * 荒いと言われた（2026-11-12）。1920x1080 でも約31ms で 30fps に収まるので、そこまで上げた。
@@ -140,7 +140,7 @@ function hasSize(el: HTMLElement | null): boolean {
 /**
  * 枠に大きさが付くまで待つ。
  * ★隠れた枠（display:none の中）は大きさ 0 で、最小の 64×64 で配信を開いては閉じるのを繰り返していた
- *   （2026-11-12、tofu のログで約 5,700 回。Unity がそのぶん描き、見えている Scene がカクついた）
+ *   （2026-11-12、検証機 のログで約 5,700 回。Unity がそのぶん描き、見えている Scene がカクついた）
  */
 function whenSized(el: () => HTMLElement | null, signal: AbortSignal): Promise<void> {
   if (hasSize(el())) return Promise.resolve();

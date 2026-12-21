@@ -135,7 +135,7 @@ Prefabを直接アップロードする経路は**今回入れない**。一時�
 
 `progress <build|upload> <0-100|-> <status>` の3フィールド固定。
 
-## 検証（gco実機）
+## 検証（linux-host実機）
 
 1. `prepare` を batchmode で叩き、**新規（blueprintId空）** の判定と同意文が返ること
 2. `prepare` を実アバターのシーン（`base.unity`）で叩き、

@@ -1,6 +1,6 @@
 # Findings — S7 Gitパネルの底上げ（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `context.md` 3章、進め方は `plan.md`。
 
 ---
@@ -113,7 +113,7 @@ change shiftKey=null   Event
 
 ## 3. 全選択とShift+クリック（実測・234件のリポジトリ）
 
-`plum-avatar-testproj`（変更234件）で:
+`sample-avatar-testproj`（変更234件）で:
 
 | 操作 | 結果 |
 |---|---|
@@ -150,8 +150,8 @@ change shiftKey=null   Event
 |---|---|---|
 | `gco-testproj` | 検証前の `ls -a` をscratchpadに保存 | `.git` と `.gitignore` を削除。`diff` で検証前と一致を確認 |
 | `git config --global init.defaultBranch` | 元は**未設定** | `--unset` 済み（`--get` が空） |
-| 現在のプロジェクト | 開始時は `plum-avatar-testproj` | 戻した |
-| `plum-avatar-testproj` | — | 変更234件のまま（触っていない） |
+| 現在のプロジェクト | 開始時は `sample-avatar-testproj` | 戻した |
+| `sample-avatar-testproj` | — | 変更234件のまま（触っていない） |
 
 ## 6. 実測できていないこと
 
@@ -283,7 +283,7 @@ ul.fileList → height 88px / 行が2つとも描画されている / パネル�
 | `packages/frontend-verify/`（frontendの使い捨てコピー） | 削除済み |
 | 実機のbackend（3001）・frontend（3000） | **触っていない**（止めていない） |
 | 実機の `~/.unibridge/` | **触っていない**（使い捨て側は別ディレクトリ） |
-| 現在のプロジェクト | `plum-avatar-testproj` のまま（変更234件も手つかず） |
+| 現在のプロジェクト | `sample-avatar-testproj` のまま（変更234件も手つかず） |
 
 ## 10. 追試で残った疑問 → **決着（2026-08-13）**
 

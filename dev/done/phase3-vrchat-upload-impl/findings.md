@@ -8,9 +8,9 @@
 
 # findings — タスク1（Unity側 `UploadAvatar`）
 
-環境: gco（Fedora Linux 44）/ Unity 2022.3.22f1 /
+環境: linux-host（Fedora Linux 44）/ Unity 2022.3.22f1 /
 `com.vrchat.base` 3.10.4 + `com.vrchat.avatars` 3.10.4 /
-検証用プロジェクト `~/Documents/git-cloned/plum-avatar-testproj`
+検証用プロジェクト `~/Documents/git-cloned/sample-avatar-testproj`
 
 **調査（`dev/done/phase3-vrchat-upload/`）で分かっていた罠は8件とも実装で効いた。**
 書き直しは発生せず、**実装は初回の実行で意図どおり動いた**（prepare・execute とも）。
@@ -147,7 +147,7 @@ testprojでは Standalone / Android / iPhone に入っている。
 
 # findings — タスク2（backend — 起動経路とジョブ）
 
-環境はタスク1と同じ（gco / Unity 2022.3.22f1 / `plum-avatar-testproj`）。
+環境はタスク1と同じ（linux-host / Unity 2022.3.22f1 / `sample-avatar-testproj`）。
 **Unity側C#は1文字も変えていない。** タスク1で確定したインターフェースにbackendを合わせた。
 
 ## 実測
@@ -282,7 +282,7 @@ B3で確認。**この場合Unityは起動しない**（33秒待たされない�
   検証用のアバターを1体作って残しておく運用が要る
 - **Quest（Androidターゲット）は未実装・未検証**（`buildTargets` を通すだけ）
 - **killされた場合にシーンへ残る `blueprintId`**（上記4）。警告を出すだけ
-- アセットバンドルは `/tmp/DefaultCompany/plum-avatar/` に溜まり続ける（1回8.7MB）。
+- アセットバンドルは `/tmp/DefaultCompany/sample-avatar/` に溜まり続ける（1回8.7MB）。
   掃除は入れていない。今回の検証で2件増えた
 - `extractUnityLogExcerpt` の「原因らしき行」のパターンを
   `[UnibridgeTools]` から `[Unibridge*]` に広げた（結果JSONを書く前に死んだ場合の手がかり）。
@@ -302,7 +302,7 @@ B3で確認。**この場合Unityは起動しない**（33秒待たされない�
 
 # findings — タスク3（著作権同意のUI導線）
 
-環境はタスク1・2と同じ（gco / Unity 2022.3.22f1 / `plum-avatar-testproj`）。
+環境はタスク1・2と同じ（linux-host / Unity 2022.3.22f1 / `sample-avatar-testproj`）。
 frontendのみの実装で、**Unity側C#は1文字も変えていない**。
 backendは1行だけ直した（下記§5。上書き時に公開範囲が勝手に変わるバグ）。
 
@@ -418,7 +418,7 @@ UTCも併記しているのは、上書き確認で日付を見誤らせない�
   （試すとユーザーが2FAで入れ直す必要がある）
 - 進捗バーは実測で「ビルド中は不定バー、送信中は0→100%」になることを
   DOM上で確認したが、**描画としては見ていない**（上記のタブ描画停止のため）
-- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にもう1件（8.7MB）増えた。
+- アセットバンドルが `/tmp/DefaultCompany/sample-avatar/` にもう1件（8.7MB）増えた。
   掃除は入っていない（タスク2からの持ち越し）
 - サムネイルは常に直近のプレビュー撮影の画像。差し替えUIはタスク5
 - Quest（Android）はUIに出していない。`buildTargets` を送らないのでPC固定
@@ -449,15 +449,15 @@ UTCも併記しているのは、上書き確認で日付を見誤らせない�
 SDKからログアウトする代わりに、**資格情報の保存先を退避した**:
 
 ```
-~/.config/unity3d/DefaultCompany/plum-avatar/{prefs,Cookies}
+~/.config/unity3d/DefaultCompany/sample-avatar/{prefs,Cookies}
 ```
 
-（`companyName`/`productName` で決まるので `plum-avatar` と
-`plum-avatar-testproj` はこの1か所を共有する。調査時点の記録どおり）
+（`companyName`/`productName` で決まるので `sample-avatar` と
+`sample-avatar-testproj` はこの1か所を共有する。調査時点の記録どおり）
 
 - 退避した状態で `prepare` → **`not_logged_in`**。専用の導線が出た
   （「ホストマシンでUnityを通常どおり（GUIで）起動し、VRChat SDK Control Panel …」）
-- **戻したら再ログインなしで復帰した**（`loggedIn=True` / `MoomA。` / `canPublishAvatars=True`）。
+- **戻したら再ログインなしで復帰した**（`loggedIn=True` / `example-user。` / `canPublishAvatars=True`）。
   資格情報はこのファイルが全てで、退避と復元で往復できる
 
 **注意**: 資格情報が無い状態でUnityを走らせると、Unityが**新しい `prefs` と `Cookies` を
@@ -518,7 +518,7 @@ Unity側の上書き経路が
 - `errorCode` 20件のうち画面で実際に出したのは `not_logged_in` と
   「結果JSONが無い」経路の2つ。残りは文言とマッピングのコードレビューのみ
 - Quest（Android）は未実装・未検証
-- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに2件（各8.3MB前後）増えた
+- アセットバンドルが `/tmp/DefaultCompany/sample-avatar/` にさらに2件（各8.3MB前後）増えた
 
 ## 後始末（追加分）
 
@@ -543,7 +543,7 @@ Avatar validation failed
 アバターのビルドに失敗しました。VRChat SDKのバリデーションに引っかかっている場合は…
 ```
 
-## 実測（gco実機・実ブラウザ、2026-08-01）
+## 実測（linux-host実機・実ブラウザ、2026-08-01）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -657,7 +657,7 @@ SDK側の作りなのでunibridgeでは短縮できない。
 - `Assets/Scene/base 1.unity` はバックアップからsha256一致で復元
   （検証中にUnityがシーンを保存して1125行増えていたが、復元後は検証前の29行差分に戻った）
 - 実アバターには触れていない
-- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに2件増えた（各8MB前後）
+- アセットバンドルが `/tmp/DefaultCompany/sample-avatar/` にさらに2件増えた（各8MB前後）
 
 ---
 
@@ -697,7 +697,7 @@ Webサイトで説明を直されていると、**触っていないつもりの
 `agreeAndExecute` は `stage === "confirming"` でしか動かないので、
 残った `prepared` が勝手にアップロードに使われることはない。
 
-## 実測（gco実機・実ブラウザ、2026-08-01）
+## 実測（linux-host実機・実ブラウザ、2026-08-01）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -809,7 +809,7 @@ W9の失敗後にprepareで読み直したら、**説明は書き換わってい
 （リモートの現在値を引き継いだ）。**パネルの既定「指定しない」から
 勝手にprivateが入ることはない**。
 
-## 実測（アップロード本番、gco実機・ユーザーの許可を得て実施）
+## 実測（アップロード本番、linux-host実機・ユーザーの許可を得て実施）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -856,7 +856,7 @@ W7〜W12はすべて使い捨てのアバター1体（`avtr_9a364da5-…`）に�
 - `Assets/Scene/base 1.unity` は**触っていない**（mtimeもサイズも検証前のまま）
 - backendに置いた一時スクリプト `tmp-delete-avatar.ts` は削除済み
 - ブラウザのlocalStorageに残った入力欄の下書きも消した
-- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに3件増えた（各8.7MB前後）
+- アセットバンドルが `/tmp/DefaultCompany/sample-avatar/` にさらに3件増えた（各8.7MB前後）
 
 ---
 
@@ -917,7 +917,7 @@ frontend側も `thumbnailMode` に `"keep"` を足しただけで、
 （backendが埋めてしまうので回避策が無かった）。今は
 「画像を変えないまま上書きするなら『変更しない（上書きのみ）』を選べ」と言える。
 
-## 実測（gco実機・実ブラウザ、2026-08-02）
+## 実測（linux-host実機・実ブラウザ、2026-08-02）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -955,4 +955,4 @@ K5は**従来なら必ず `upload_failed: This file was already uploaded` で落
   残っている。どちらもUnity/SDKが自分で書いたもので、手で消して復元する方が
   risky だと判断した（次のビルドで再生成される）。
   既存のblendshapeのオーバーライド7件は無傷
-- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに3件増えた（各8.7MB前後）
+- アセットバンドルが `/tmp/DefaultCompany/sample-avatar/` にさらに3件増えた（各8.7MB前後）

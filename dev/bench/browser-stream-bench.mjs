@@ -5,7 +5,7 @@
 // 入力は画面と同じく「同時に1件、返るまでの分は1件にまとめる」で送る（BrowserPanel.tsx の pump）
 const SEC = +(process.argv[2] ?? 8);
 const PAGE = process.argv[3] ?? "https://ja.wikipedia.org/wiki/Unity_(%E3%82%B2%E3%83%BC%E3%83%A0%E3%82%A8%E3%83%B3%E3%82%B8%E3%83%B3)";
-const BASE = process.env.BASE ?? "http://100.95.237.11:3001";
+const BASE = process.env.BASE ?? "http://127.0.0.1:3001";
 const TAB = process.env.TAB ?? "ubbench";
 const W = +(process.env.W ?? 1280), H = +(process.env.H ?? 800);
 const q = `tab=${TAB}`;

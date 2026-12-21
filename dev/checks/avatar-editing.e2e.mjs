@@ -1,5 +1,5 @@
 // アバター改変の流れの操作を、本物のマウス・キーボード入力で確かめる（台本は docs/plans/avatar-editing-test-2026-12-07.md）。
-//   node dev/checks/avatar-editing.e2e.mjs [画面=http://localhost:3107] [プロジェクト=salt-avatar-eval]
+//   node dev/checks/avatar-editing.e2e.mjs [画面=http://localhost:3107] <試験用プロジェクトID>
 // 前提: backend と画面が動き、プロジェクトの Unity が使えること（試験用のプロジェクトだけで走らせる）。
 // 環境変数: AVATAR（Hierarchy で押すアバターの名前の先頭）・PARAM（その Animator に既にあるパラメーター）・SHOT=<フォルダ>
 import { createRequire } from "module";
@@ -9,9 +9,12 @@ import assert from "node:assert/strict";
 const pwDir = process.env.PW_CORE ?? fs.readdirSync(`${process.env.HOME}/.npm/_npx`).map((d) => `${process.env.HOME}/.npm/_npx/${d}/node_modules/`).find((d) => fs.existsSync(`${d}playwright-core`));
 const { chromium } = createRequire(pwDir)("playwright-core");
 const FRONT = process.argv[2] ?? "http://localhost:3107";
-const PROJECT = process.argv[3] ?? "salt-avatar-eval";
-const AVATAR = process.env.AVATAR ?? "Chibi_S";
+const PROJECT = process.argv[3];
+if (!PROJECT) throw new Error("Specify a disposable test project ID");
+const AVATAR = process.env.AVATAR ?? "Avatar";
 const PARAM = process.env.PARAM ?? "Grounded";
+const TAIL = process.env.TAIL ?? "Tail";
+const EXPRESSION_MENU = process.env.EXPRESSION_MENU ?? "ExpressionMenu.asset";
 const MESSAGE = { ja: `同じ名前のパラメーターがすでにあります: ${PARAM}`, en: `A parameter with this name already exists: ${PARAM}` };
 const b = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 
@@ -665,10 +668,10 @@ async function sceneFrameThenMove() {
 async function sceneFocusNoteClears() {
   const { ctx, page } = await openProject("ja");
   await page.waitForTimeout(5000);
-  await page.getByText("Kemono_Tail", { exact: true }).first().click();
+  await page.getByText(TAIL, { exact: true }).first().click();
   await page.waitForTimeout(3000);
   await page.keyboard.press("f");
-  const note = page.getByText("「Kemono_Tail」に寄せています", { exact: false });
+  const note = page.getByText(`「${TAIL}」に寄せています`, { exact: false });
   await note.waitFor({ timeout: 60000 });
   await page.getByRole("button", { name: "フレームに合わせる" }).click();
   await note.waitFor({ state: "hidden", timeout: 10000 });
@@ -870,8 +873,8 @@ async function undone(page) {
  */
 async function expressionMenuName() {
   const { ctx, page } = await openProject("ja");
-  await page.getByPlaceholder("名前で探す").first().fill("Chibi_SaltS_EXMenu.asset");
-  await page.locator('[data-entry-path$="Chibi_SaltS_EXMenu.asset"]').first().click({ timeout: 60000 });
+  await page.getByPlaceholder("名前で探す").first().fill(EXPRESSION_MENU);
+  await page.locator(`[data-entry-path$=${JSON.stringify(EXPRESSION_MENU)}]`).first().click({ timeout: 60000 });
   const field = page.locator('input[class*="nativeInputNarrow"]').first();
   await field.waitFor({ timeout: 120000 });
   await page.waitForTimeout(8000);

@@ -133,7 +133,7 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
 /**
  * 撮影ジョブの大きさは、どちらの辺も 1920 まで（backend の jobs の決まり）。縦横比を保って縮める。
  * ★スマホの縦長の Scene（816×2128 など）でそのまま頼み、「API error (HTTP 400) [object Object]」が出て
- *   撮れなかった（2026-11-20、本人の iPhone。tofu の記録で POST /api/jobs 400 が 16 回）
+ *   撮れなかった（2026-11-20、本人の iPhone。検証機 の記録で POST /api/jobs 400 が 16 回）
  */
 export const SCREENSHOT_JOB_MAX_SIDE = 1920;
 export function fitScreenshotJobSize(size: { width: number; height: number }): { width: number; height: number } {

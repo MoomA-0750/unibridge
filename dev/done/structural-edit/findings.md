@@ -2,7 +2,7 @@
 
 ## 2026-08-06
 
-検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj`
+検証環境: linux-host / `~/Documents/git-cloned/sample-avatar-testproj`
 控え: `~/backup-verify/structural-edit-2026-08-06/`（`baseline-sha256.txt`）
 
 着手時の決定は `plan.md` 7章。ユーザーが選んだのは
@@ -173,7 +173,7 @@ API経由の検証（S2）では自分で明示的にダンプジョブを投げ
 
 ## 2026-08-06
 
-検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj`
+検証環境: linux-host / `~/Documents/git-cloned/sample-avatar-testproj`
 控え: `~/backup-verify/structural-edit-delete-2026-08-06/`（`baseline-sha256.txt`）
 
 着手時の決定は `plan.md` 15章。ユーザーが選んだのは

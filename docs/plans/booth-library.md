@@ -48,13 +48,13 @@ unibridge はサーバーの上で落とし、同じサーバーで取り込む�
 
 ## 段階
 
-- 段階1（この試作）: store・snapshot の控え・状態の API・直に落とす口・取り込み時の記録・パネル（一覧・サムネイル・検索・タグ・ファイルごとの状態・落とす・導入先）。確かめは `dev/checks/booth-library.check.mts` と tofu
+- 段階1（この試作）: store・snapshot の控え・状態の API・直に落とす口・取り込み時の記録・パネル（一覧・サムネイル・検索・タグ・ファイルごとの状態・落とす・導入先）。確かめは `dev/checks/booth-library.check.mts` と windows-host
 - 段階2: 更新の印、GUID の突き合わせ（過去の導入）、フォルダ・リスト、`booth_download` の切り替え、Claude の `booth_library` に導入先とタグ
 - 段階3: 重複・容量の一覧と削除（WinUI の DownloadsPage と揃える）、BOOTH 側のタグ・カテゴリの取り込み
 
 ## 不確かな点
 
-- Node の fetch が `booth.pm/downloadables/<id>` を Cookie 付きで最後のファイルまで辿れるか（段階1で tofu で 1 件試す。だめならブラウザの navigate に戻して順に結ぶ）
+- Node の fetch が `booth.pm/downloadables/<id>` を Cookie 付きで最後のファイルまで辿れるか（段階1で windows-host で 1 件試す。だめならブラウザの navigate に戻して順に結ぶ）
 - BOOTH の一覧のファイル名と落としたときのファイル名が一致するか
 
 ## 段階2a: プロジェクトの中を品ごとに整理して見せる（2026-11-23 本人の依頼）
@@ -117,31 +117,31 @@ unibridge はサーバーの上で落とし、同じサーバーで取り込む�
 #### 公開版の中身（案）
 1. **商品情報（本人が渡した ID／URL だけ）**: ライブラリに「品を足す」入力欄（URL・ID を貼る。複数でも 1 回 20 件まで）。公開の `booth.pm/ja/items/<id>.json` を **Cookie なし・直列・間隔 2 秒以上（揺らぎ）・サーバーの中だけ**で取り、取るのは name・category{親を含む}・tags・shop の名前と URL・サムネイル URL だけ（説明文・価格は持たない）。`library/booth-meta.json` にキャッシュし、30 日は取り直さない（取り直しは本人が押す）。404 は「見つからない」と出し、429・403・5xx が続いたら止める。外へは送らない。一括の自動更新はしない
 2. **ダウンロード済みファイルの整理**: 既存の downloads の整理・取り込み・品ごとの整理（段階2a。BOOTH には行かない）はそのまま入る。ファイルと品の結び付けは、(a) BLM のデータ（下）の `b<品 id>` フォルダ・ファイル場所、(b) 本人が「このファイルはこの品」と手で結ぶ（品の ID・URL を渡す）、(c) 名前の一致（推定。今のとおり）。購入済み一覧（snapshot）を BOOTH から読んで自動で結ぶ今の作りは公開版に入れない
-3. **BLM のデータの読み取り専用の参照**: BLM は `%AppData%\pm.booth.library-manager` に SQLite を持つ（非公式に調べた範囲。表の名前・列は未確認）。**読み取り専用で開き**（書かない・ロックしない・コピーを読む）、品 id・名前・タグ・ファイルの場所・展開先を品に持たせる。購入済み一覧は BOOTH ではなくここから得る（BLM が取った物をそのまま読むだけで、unibridge は BOOTH にログインしない）。SQLite の読みは Node 組み込みの `node:sqlite`（Node 22.23 で動くのを確認。実験扱いの警告が出る・Node 26 の同梱版でも使える見込み）で、ネイティブの依存を足さない。**BLM と unibridge のサーバーが同じ Windows 機のときだけ使える**（tofu に BLM が入っているかは未確認。別機のときは本人がファイルを指定して置く）。表の構造は BLM の更新で変わりうるので、読めなければ黙って使わない（壊れない）
+3. **BLM のデータの読み取り専用の参照**: BLM は `%AppData%\pm.booth.library-manager` に SQLite を持つ（非公式に調べた範囲。表の名前・列は未確認）。**読み取り専用で開き**（書かない・ロックしない・コピーを読む）、品 id・名前・タグ・ファイルの場所・展開先を品に持たせる。購入済み一覧は BOOTH ではなくここから得る（BLM が取った物をそのまま読むだけで、unibridge は BOOTH にログインしない）。SQLite の読みは Node 組み込みの `node:sqlite`（Node 22.23 で動くのを確認。実験扱いの警告が出る・Node 26 の同梱版でも使える見込み）で、ネイティブの依存を足さない。**BLM と unibridge のサーバーが同じ Windows 機のときだけ使える**（windows-host に BLM が入っているかは未確認。別機のときは本人がファイルを指定して置く）。表の構造は BLM の更新で変わりうるので、読めなければ黙って使わない（壊れない）
 4. **BLM を開いて本人が押す導線**: 品の行・展開に「BOOTH で開く」（品ページの URL）を出す。そのページの「BOOTH Library Managerで DL」は本人が自分のブラウザで押す。unibridge は deeplink を取り次がない・読まない・代行しない。BLM が落としたら、BLM の保存先（`b<品 id>`）が（3）で品と結ばれ、取り込みは今どおり本人が押す
 
 #### 今ある段階1 との関係（本人の決定 11-23: 非公開版は作らない。本人が使うのも公開版そのもの）
-公開版の線引きは本人が了承した。**非公開版は基本作らず、手元だけの機能分岐・非公開ブランチ・環境変数の裏の個人用機能を前提にしない**（本人が使うのも公開版そのもの。使用感を詰めるため）。したがって、公開版の線引きの外にある今の段階1の物は**個人用に分けず、削除する**（tofu の本番も公開版に入れ替える）。
+公開版の線引きは本人が了承した。**非公開版は基本作らず、手元だけの機能分岐・非公開ブランチ・環境変数の裏の個人用機能を前提にしない**（本人が使うのも公開版そのもの。使用感を詰めるため）。したがって、公開版の線引きの外にある今の段階1の物は**個人用に分けず、削除する**（windows-host の本番も公開版に入れ替える）。
 
 削除する物: `booth/booth.ts` の `boothLibrary`・`boothLibraryAll`・`parseLibrary`・`boothCookies`（Cookie を借りて購入済み一覧を読む）、`library.ts` の `refreshSnapshot`・`downloadLibraryFile`（Cookie 付きで直に落とす）と、その口 `POST /api/booth/library/download`・`GET /state?refresh=1` の読み直し、`browser/session.ts` の `cookiesFor`・`downloadDirect`（ほかに使われていなければ）、画面の「BOOTH から読み直す」「ログイン」「落とす」ボタン、Claude の MCP の `booth_library`・`booth_download`。`booth_search`・`booth_item`（検索ページ・品ページを読む）は、Cookie は使わないが機械的な読み取りなので、公開版に残すなら `booth_item` を 3a の決まり（本人が渡した ID だけ・間隔・キャッシュ）に寄せ、`booth_search` は本人が決める。
 - 残る物: タグ・メモ（user.json）・段階2a の品ごとの整理・取り込み・ダウンロード済みファイルの整理・取り込みの記録
-- **順番**: 削除すると今の一覧（BOOTH から読んだ 295 品）の元が無くなるので、**3a（本人が渡した ID の商品情報）と 3b（BLM のデータの参照）で代わりの入口を作ってから**削除し、tofu を入れ替える。削除までの間、tofu の本番は今のまま（段階1 を含む）で動く。既存の `snapshot.json`・`links.json`・`installs.json` は、削除後も読んで使い続けられるよう形を保つ（品の元データとして残す。BOOTH から新しく取ることはしない）
+- **順番**: 削除すると今の一覧（BOOTH から読んだ 295 品）の元が無くなるので、**3a（本人が渡した ID の商品情報）と 3b（BLM のデータの参照）で代わりの入口を作ってから**削除し、windows-host を入れ替える。削除までの間、windows-host の本番は今のまま（段階1 を含む）で動く。既存の `snapshot.json`・`links.json`・`installs.json` は、削除後も読んで使い続けられるよう形を保つ（品の元データとして残す。BOOTH から新しく取ることはしない）
 - **公開リポジトリの履歴**: Cookie を借りるコードは過去の commit に残る。個人用に分けても削除しても、公開すると履歴で見える（ぷまソフト事件で問題視されたのは配布物に BOOTH ログイン機能を持たせたこと）。履歴をそのまま出すか、公開用に新しいリポジトリへ作り直すかは本人の判断のまま（公開の直前に決める）
 
 #### 段階と確かめ
-- 3a 商品情報（本人が渡した ID）: `booth/item-meta.ts`（純粋な整形関数 `parseItemMeta` と、直列・間隔つきの取得。Cookie の見出しを付けないことを試験で固定）・`library/booth-meta.json`・品の追加欄とカテゴリ・BOOTH タグの表示と絞り込み。確かめ: 偽の fetch で間隔・上限・404・429 で止まる・Cookie を付けない・前の情報が残る（`dev/checks/booth-meta.check.mts`）。tofu で本人が渡した数件を取る
-- 3b BLM の読み取り専用の参照: `booth/blm-reader.ts`（`node:sqlite` の読み取り専用・コピーを読む・読めなければ無効）。**先に実測**: tofu に BLM があるか、DB の場所と表・列の構造（本人の操作で BLM を入れる・起動が要る）
+- 3a 商品情報（本人が渡した ID）: `booth/item-meta.ts`（純粋な整形関数 `parseItemMeta` と、直列・間隔つきの取得。Cookie の見出しを付けないことを試験で固定）・`library/booth-meta.json`・品の追加欄とカテゴリ・BOOTH タグの表示と絞り込み。確かめ: 偽の fetch で間隔・上限・404・429 で止まる・Cookie を付けない・前の情報が残る（`dev/checks/booth-meta.check.mts`）。windows-host で本人が渡した数件を取る
+- 3b BLM の読み取り専用の参照: `booth/blm-reader.ts`（`node:sqlite` の読み取り専用・コピーを読む・読めなければ無効）。**先に実測**: windows-host に BLM があるか、DB の場所と表・列の構造（本人の操作で BLM を入れる・起動が要る）
 - 3c 「BOOTH で開く」導線（小さい。3a と同時でよい）
-- 3d 段階1 の Cookie 系の削除（上の「削除する物」。3a・3b の後。削除したら tofu を入れ替える）
+- 3d 段階1 の Cookie 系の削除（上の「削除する物」。3a・3b の後。削除したら windows-host を入れ替える）
 - Fable審査点: 3a の取得の決まり（Cookie なし・間隔・上限・外へ送らない）、3b の読み取り専用（書かない・ロックしない）、3d の削除で、リポジトリの現在の木に Cookie を扱うコードが残らないこと
 - SPEC: 取得の規則と読み取り専用は自動試験が通れば「確定」。BLM の DB の読み（構造が非公式）は「仮」
 
 #### 問い合わせたい点として出たこと（メモへ追記済み）
 BLM のローカル DB を読み取り専用で参照することについて（メモの 2 と同じ。BLM 側の規約に該当しないか）。商品 JSON の取得は、ライブラリの品を本人が 1 件ずつ足す形でも「低頻度」に収まるか。
 
-### BLM の実物の調べ（2026-11-23、tofu・読み取りだけ。BLM のデータは書き換えていない）
+### BLM の実物の調べ（2026-11-23、windows-host・読み取りだけ。BLM のデータは書き換えていない）
 
-調べ方: tofu の BLM（`C:\Users\MoomA\AppData\Local\BOOTH Library Manager\booth_library_manager_client.exe`、WebView2 のアプリ）で、本人が 2 品を BLM 経由でダウンロードした状態の `data.db` を**コピーして**読んだ（コピーは調べ終わって消した）。BLM のブラウザのプロファイル（`EBWebView`。ログイン情報が入りうる）には触れていない。画面は、tofu のデスクトップに他のアプリが映って撮れなかったので見ていない（要るなら本人の画面の写真を）。
+調べ方: windows-host の BLM（`C:\Users\example-user\AppData\Local\BOOTH Library Manager\booth_library_manager_client.exe`、WebView2 のアプリ）で、本人が 2 品を BLM 経由でダウンロードした状態の `data.db` を**コピーして**読んだ（コピーは調べ終わって消した）。BLM のブラウザのプロファイル（`EBWebView`。ログイン情報が入りうる）には触れていない。画面は、windows-host のデスクトップに他のアプリが映って撮れなかったので見ていない（要るなら本人の画面の写真を）。
 
 **置き場所**
 - DB: `%AppData%\pm.booth.library-manager\data.db`（SQLite、`journal_mode=delete`＝WAL ではない。`schema_version` は 20261112、BLM の 12 月の更新で 20261119）。同じ場所にはほかに何も無い
@@ -169,20 +169,20 @@ BLM のローカル DB を読み取り専用で参照することについて（
 - **Fable審査点**: 3b の「BLM のデータに書かない・BLM のフォルダを動かさない・ログイン情報の場所（EBWebView）に触れない・外の置き場の許可がほかのパスへ広がらない」
 
 #### 段階の更新
-3a 本人が渡した ID の商品情報 → 3b BLM の同期（実測済みの構造で。まず品・カテゴリ・タグ・`b<id>` の結び付け）→ 3c 「BOOTH で開く」→ 3d Cookie 系の削除。3b は tofu の実物（2 品）で、品の名前・カテゴリ・タグ（73／18 件）・フォルダの結び付け・段階2a の走査の入力を確かめる。BLM のデータを書き換えていないことは、読む前後のファイルの大きさ・更新時刻・sha256 で確かめる
+3a 本人が渡した ID の商品情報 → 3b BLM の同期（実測済みの構造で。まず品・カテゴリ・タグ・`b<id>` の結び付け）→ 3c 「BOOTH で開く」→ 3d Cookie 系の削除。3b は windows-host の実物（2 品）で、品の名前・カテゴリ・タグ（73／18 件）・フォルダの結び付け・段階2a の走査の入力を確かめる。BLM のデータを書き換えていないことは、読む前後のファイルの大きさ・更新時刻・sha256 で確かめる
 
-#### BLM の画面の調べ（tofu のデスクトップ操作、2026-11-23。BLM v0.6.1。BLM の中の見るだけの操作で、データは変えていない）
+#### BLM の画面の調べ（windows-host のデスクトップ操作、2026-11-23。BLM v0.6.1。BLM の中の見るだけの操作で、データは変えていない）
 - 窓は左のメニュー（Home・Lists・Notify、下に Library・Settings）。**Home**: 登録した品のグリッド（絵・名前・店）。上に検索（ヘルプ付き）・**Filter（Category → Sub Category・Age Restriction の All Ages／R-18 Only・Tag の複数選択＋検索）**・並べ替え（既定 Files Added (Newest)）・取り込みらしいボタン・右下の「＋」（品の手登録＝`user_item_info`）。**品を押すと詳細の窓**: 名前（鉛筆で編集＝`overwritten_booth_items`）・BOOTH へのリンクのアイコン・店・「…」メニュー・その品のフォルダの**ファイルのエクスプローラー**（グリッド／リスト・再読み込み・選んだ物の詳細）。**Lists**: All／Lists／Smart Lists の切り替えと Create New List（今は 0 件）。**Notify**: 通知（今は無し。品の更新の知らせ）
 - 見ていない物: **Library**（BOOTH 側の購入一覧を BLM の中で見せる画面と思われる。本人のアカウントの購入履歴が出るので開いていない）・**Settings**（DB の `preferences`＝保存先・自動展開・テーマ・言語・隠しファイルの表示、で足りる）・品の「…」メニュー（開いても安定して出なかった）
 - 設計への効き方: (1) BLM の見せ方（カテゴリ→サブカテゴリ・年齢区分・タグの絞り込み、リスト／スマートリスト、品の手登録、名前・タグの上書き）は、BLM が持つ DB の範囲そのもので、unibridge の同期で再現できる。unibridge 側の自分のタグ・メモ・品ごとの整理は BLM に無い（独自の価値）。(2) BLM の品は**「BLM で押した品」だけ**（Home に 2 品）。購入済みで未 DL の品を BLM は持たない（画面でも確認）。(3) BLM の画面は「ダウンロード」「取り込み（Unity）」を持たない＝品のフォルダの管理まで。unibridge の取り込み・導入先の記録は重ならない
-- 操作の注意（to-fu-computer）: 入力座標は、撮れる画面（1280×720）の見えた位置を **1.5 で割った値**で当たった。画面下の端（Library・Settings）はこの補正でも当たらなかった。画面は 1 つ遅れて写ることがあるので撮り直す。窓を最大化したままにしている（元に戻すのは本人の都合）
+- 操作の注意（Windows の画面操作ツール）: 入力座標は、撮れる画面（1280×720）の見えた位置を **1.5 で割った値**で当たった。画面下の端（Library・Settings）はこの補正でも当たらなかった。画面は 1 つ遅れて写ることがあるので撮り直す。窓を最大化したままにしている（元に戻すのは本人の都合）
 
 #### BLM の画面の調べ・続き（本人の了承を得て Library と Settings も確認。2026-11-23）
 - **BLM の「Library」ボタンは BLM の中の画面ではなく、本人の普通のブラウザで `accounts.booth.pm/library`（BOOTH の購入一覧）を開くだけ**。BLM 自身は BOOTH にログインしておらず、DB にもログイン情報が無い（先の DB の調べと合う）。**BLM が品の情報を持つのは、BOOTH の購入一覧のページで本人が押した deeplink（品・variation の id）を受けて、公開の商品情報で補うため**と考えるのが筋（payload の中身は未確認のまま）。だから BLM は「押した品」しか持たない
 - BOOTH の購入一覧ページ（本人のブラウザで確認）: 上に BLM の宣伝バナー、「Bought Items／Gift／無料ダウンロード」の切り替え、キーワード・カテゴリ・年齢区分の絞り込み、新しい順、品ごとにファイルの行があり、各行に「Download」と「Other Downloads ▾」（この中に BLM でダウンロードが入る）。ここから ID を拾う手段は公開版の本体に入れない（本人の方針）
 - BLM の Settings: General（Theme・Language・**Data Storage Location**＝既定 `%LocalAppData%\BOOTHLibraryManager`、変更可・**Automatically extract downloaded archives**（既定オン）・Show Hidden Files）、History（タグ絞り込みの履歴を消す）、**Backup（Create Backup＝圧縮 ZIP で作り、別の端末への移行に使う／Restore from Backup）**。保存先と自動展開の設定は DB の `preferences` と同じ。同期では `item_directory_path` を保存先として使い、自動展開がオフの人は zip のまま入っている場合があるので、zip の中の `.unitypackage` も読めるようにする（今の `listUnityPackagesInZip` で足りる）
 - BLM のバックアップ ZIP は同期の入力にはしない（形式未確認。生きている DB を読む）
-- **この調べの副作用（本人へ報告済み）**: tofu の BLM の窓を最大化したあと小さくして画面の左上に置いた。BLM の「Library」を座標のずれで 2 回押し、本人のブラウザに BOOTH の購入一覧のタブが 2 つ増えた（BOOTH のアカウントの設定・購入などは何も押していない）。to-fu-computer は撮れる画面が 16:10 の画面を 16:9 に写していて、窓の下の方の座標がずれる。下の端を押したいときは窓を小さくして上に寄せる
+- **この調べの副作用（本人へ報告済み）**: windows-host の BLM の窓を最大化したあと小さくして画面の左上に置いた。BLM の「Library」を座標のずれで 2 回押し、本人のブラウザに BOOTH の購入一覧のタブが 2 つ増えた（BOOTH のアカウントの設定・購入などは何も押していない）。Windows の画面操作ツール は撮れる画面が 16:10 の画面を 16:9 に写していて、窓の下の方の座標がずれる。下の端を押したいときは窓を小さくして上に寄せる
 
 #### BLM との併用の原則（本人の方針 11-23: unibridge と BLM は競合するアプリではなく、BLM のユーザーもいる。併用できるのが望ましい）
 役割の分担: **BLM は「BOOTH の買った物を落として、フォルダで管理する」アプリ、unibridge は「落とした物を Unity のプロジェクトへ入れ、どこに入っているかを見せる」アプリ**。重ならないので、BLM で落とした物を unibridge が受け取る流れを基本にする。
@@ -192,5 +192,5 @@ BLM のローカル DB を読み取り専用で参照することについて（
 4. **BLM が無くても動く（Windows 以外・BLM を使わない人）**: 本人が渡した ID の商品情報と、落としたファイル（unibridge の downloads・手で置いたフォルダ）の整理で、同等に使える。BLM があるとき**だけ**入口が 1 つ増える
 5. **同じ品を 2 つのアプリで別々に持たない**: 品の鍵は BOOTH の品 id（BLM の `registered_items.id`＝`b<品 id>` と同じ）。BLM の同期で入った品と、本人が渡した ID の品が同じ id なら 1 つにまとまる。タグ・メモ・導入先は unibridge 側（user.json・installs・段階2a の走査）に持ち、BLM のタグ（`booth_item_tag_relations`・`overwritten_*`）は読み取って表示するだけで、unibridge から BLM のタグを書き換えない（同期は一方向。書くのは 1 の「引き渡し」で品を足すときだけで、既に BLM が持つ品には書かない）。連携した品の正本は BLM
 6. **BLM の更新で壊れない**: DB の版（`schema_version`）と表・列を確かめて読み、想定外なら同期だけ止めて理由を出す。ほかの機能（品の追加・整理・取り込み）は止まらない
-7. **確かめ**: 実装時に tofu の BLM（2 品）で、同期の前後で BLM のデータ（DB・`b<id>` の各ファイル）の sha256・更新時刻が変わらないこと、BLM を動かしたまま同期・取り込みができること、BLM を終了しても unibridge が使えることを確かめる
+7. **確かめ**: 実装時に windows-host の BLM（2 品）で、同期の前後で BLM のデータ（DB・`b<id>` の各ファイル）の sha256・更新時刻が変わらないこと、BLM を動かしたまま同期・取り込みができること、BLM を終了しても unibridge が使えることを確かめる
 

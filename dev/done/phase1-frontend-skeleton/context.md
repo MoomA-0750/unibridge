@@ -45,7 +45,7 @@
 - `projects/watcher.ts` の`ignored`がWindowsで効かずEBUSYが出る → 気になれば本タスクで直してよい
   （`current/watch`のSSEを使う場合に影響する。パス正規化のみの小さい修正）
 
-## 開発環境（to-fu、構築済み）
+## 開発環境（windows-host、構築済み）
 
 - Node.js v26.2.0 / pnpm 11.0.8 / git 2.54
 - Redis: `pnpm docker:up`（Docker Desktop導入済み、`unibridge-redis`）
@@ -54,26 +54,26 @@
     イメージ取得とコンテナ起動さえ済めば、以降のポート接続や`docker exec`は問題ない
 - vrc-get 1.9.2（`%LOCALAPPDATA%\Microsoft\WinGet\Links\vrc-get.exe`）
 - Unity 2022.3.22f1
-- `packages/backend/.env` 設定済み（`PROJECTS_ROOT=C:\Users\MoomA\Documents\git-cloned`、GITEA_TOKENも設定済み）
+- `packages/backend/.env` 設定済み（`PROJECTS_ROOT=C:\Users\example-user\Documents\git-cloned`、GITEA_TOKENも設定済み）
 - backend起動: `pnpm --filter backend dev`（`http://localhost:3001`）
 
 ### 検証用データ
 
-`PROJECTS_ROOT` = `C:\Users\MoomA\Documents\git-cloned` に以下がある（`Assets/`を持つものだけが一覧に出る）:
+`PROJECTS_ROOT` = `C:\Users\example-user\Documents\git-cloned` に以下がある（`Assets/`を持つものだけが一覧に出る）:
 
 | プロジェクト | git | remote |
 |---|---|---|
-| `phase0-testproj` | ○ | ローカルbareリポジトリ（使い捨ての検証用。plum-avatarのコピー、Library生成済み） |
-| `chocolat-avatar` | ○ | `http://gitea.home.example:3000/mooma-0750/chocolat-avatar.git` |
-| `rurune-avatar` | × | — |
-| `plum-avatar` | ○ | `http://gitea.home.example:3000/mooma-0750/plum-avatar.git` |
+| `phase0-testproj` | ○ | ローカルbareリポジトリ（使い捨ての検証用。sample-avatarのコピー、Library生成済み） |
+| `sample-avatar-2` | ○ | `http://gitea.home.example:3000/example-user/sample-avatar-2.git` |
+| `sample-avatar-3` | × | — |
+| `sample-avatar` | ○ | `http://gitea.home.example:3000/example-user/sample-avatar.git` |
 
-**`chocolat-avatar` と `plum-avatar` はユーザーの実アバタープロジェクト。書き込みを伴う操作は
+**`sample-avatar-2` と `sample-avatar` はユーザーの実アバタープロジェクト。書き込みを伴う操作は
 `phase0-testproj` に対して行うこと。**
 
 ## ネットワーク
 
-- to-fu: LAN `192.0.2.5` / Tailscale `198.51.100.11`
+- windows-host: LAN `192.0.2.5` / Tailscale `198.51.100.11`
 - Gitea（実家TrueNAS）: `http://gitea.home.example:3000`（Tailscale経由で到達可能、v1.26.1、疎通確認済み）
 - スマホからの動作確認にはTailscaleのMagicDNS名またはTailscale IPを使う。
   **Next.jsのdev serverは既定でlocalhostのみにbindするため、`--hostname 0.0.0.0` 等の指定が要る**
@@ -87,7 +87,4 @@
 
 ## 命名について
 
-旧`boxport`由来の名前は2026-07-27にすべて`unibridge`へリネーム済み
-（`UnibridgeTools.cs` / `UNIBRIDGE_SCREENSHOT_DIR` / `.unibridge-*`）。
-`dev/done/phase0-backend-verify/`配下の検証記録だけは**当時の名前のまま**残してあるので読み替えること。
-READMEやdev-docsに出てくる「前身`boxport`」という言及は歴史的事実なので意図的に残している。
+初期実装の名前は現在の `unibridge` に統一済み。

@@ -10,7 +10,7 @@ import os from "os";
  * - **Linux**: バッチモードは `-force-vulkan`（gcoのRTX 3060 / Xvfb で実測済み）。
  *   GUIモードは XvfbがDRI3非対応で Vulkan が上がらないため `-force-glcore`
  *   （`dev/done/phase3-vrchat-upload/findings.md`）。
- * - **Windows**: Linuxと同じ組み合わせで動いている。to-fu（RTX 3060）で実測済み。
+ * - **Windows**: Linuxと同じ組み合わせで動いている。Windows の検証機（RTX 3060）で実測済み。
  * - **macOS**: VulkanもOpenGLも無い（Appleが両方サポートしていない）ので `-force-metal`。
  *   GUI・バッチの区別は無い。
  */

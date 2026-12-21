@@ -2,8 +2,8 @@
 
 ## 背景
 
-Phase 3「複数OS完全対応」タスク2（gco実機検証）で、実アバター
-`plum-avatar-testproj` を使った検証中に発見した**既存バグ**。
+Phase 3「複数OS完全対応」タスク2（linux-host実機検証）で、実アバター
+`sample-avatar-testproj` を使った検証中に発見した**既存バグ**。
 多OS対応とは無関係で、Phase 2タスク1（Hierarchy表示）から存在していた。
 
 詳細な発見時の記録は `dev/done/phase3-multi-os-gco-verify/findings.md` の8節。
@@ -16,7 +16,7 @@ Phase 3「複数OS完全対応」タスク2（gco実機検証）で、実アバ�
 1件も出力されない。エラーも例外も出ないため、UI上は「そこで階層が終わっている」
 ようにしか見えない。
 
-実測（`plum-avatar-testproj` の `Assets/Scene/base.unity`）:
+実測（`sample-avatar-testproj` の `Assets/Scene/base.unity`）:
 
 ```
  depth   full  truncated

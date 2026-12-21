@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_UB_BUILD: buildId,
   },
   /**
-   * 本番のビルドの置き場。tofu では2つの置き場を交互に使い、今動いている画面とは別の所に
+   * 本番のビルドの置き場。検証機 では2つの置き場を交互に使い、今動いている画面とは別の所に
    * ビルドしてから入れ替える（scripts/prod/front.ps1）。ビルドの間も画面が止まらず、
    * ビルドに失敗しても前の画面が動き続ける。指定が無ければ Next の既定（.next）
    */
@@ -48,7 +48,7 @@ const nextConfig: NextConfig = {
    * ブラウザから見た通信先がNext.jsのオリジン1つだけになるので、
    *   1. CORSの設定が一切不要になる
    *   2. クライアント側にbackendのURLを持たせなくて済む
-   * が成り立つ。とくに2が重要で、スマホから `http://to-fu.tailnet.example:3000`
+   * が成り立つ。とくに2が重要で、スマホから `http://unity-host.tailnet.example:3000`
    * を開いた場合にクライアントJSが `localhost:3001` を叩くと
    * 「スマホ自身の3001番」を指してしまい繋がらない。リライトなら
    * localhost / LAN / Tailscale のどこから開いても同じ設定で動く。
@@ -94,7 +94,7 @@ const nextConfig: NextConfig = {
    */
   // 実機の接続元（各端末の LAN・Tailscale のアドレスや名前）はリポジトリに書かず、
   // packages/frontend/.env.local（git に入らない）の UNIBRIDGE_DEV_ORIGINS にカンマ区切りで書く。
-  // 例: UNIBRIDGE_DEV_ORIGINS=192.0.2.5,to-fu.tailnet.example
+  // 例: UNIBRIDGE_DEV_ORIGINS=192.0.2.5,unity-host.tailnet.example
   allowedDevOrigins: (process.env.UNIBRIDGE_DEV_ORIGINS ?? "")
     .split(",")
     .map((origin) => origin.trim())

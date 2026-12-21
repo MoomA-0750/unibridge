@@ -50,6 +50,6 @@
 
 ## 検証環境
 
-- gco（Fedora Linux 44）。`~/Documents/git-cloned/plum-avatar-testproj`
+- linux-host（Fedora Linux 44）。`~/Documents/git-cloned/sample-avatar-testproj`
 - **アセットファイルは動かさない**（`.meta` 再生成でGUIDが変わる事故がある）
 - 検証で書き換えたシーン/Prefabは sha256 一致で復元すること

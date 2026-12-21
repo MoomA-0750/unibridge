@@ -115,7 +115,7 @@ function saveState(state: State): void {
 
 /**
  * origin の URL。**ふだんは `.git/config` を直接読む**（一覧のたびにプロジェクトの数だけ
- * git を順番に起動していた。tofu で一覧に 0.6 秒）。読めない形（worktree などで `.git` が
+ * git を順番に起動していた。検証機 で一覧に 0.6 秒）。読めない形（worktree などで `.git` が
  * ファイル）のときだけ git に聞く
  */
 async function getRemoteUrl(projectPath: string): Promise<string | undefined> {

@@ -1,6 +1,6 @@
 # Context — プロジェクトに入っているエディタ拡張を unibridge から使う
 
-対象リポジトリ: unibridge / 作業機: M1 Mac（`~/Documents/git-cloned/plum-avatar-testproj`）
+対象リポジトリ: unibridge / 作業機: M1 Mac（`~/Documents/git-cloned/sample-avatar-testproj`）
 一次情報源: Vault `Human/Projects/Unibridge.md`
 
 **この文書は着手前に分かっていることだけを書く。** やって初めて分かったことは `findings.md`。
@@ -22,7 +22,7 @@
 
 ## 1. 検証プロジェクトに実際に入っているもの（実測）
 
-`plum-avatar-testproj/Packages/vpm-manifest.json` の locked より:
+`sample-avatar-testproj/Packages/vpm-manifest.json` の locked より:
 
 | パッケージ | 版 | 性質 |
 |---|---|---|

@@ -12,7 +12,7 @@ using UnityEditor.Animations;
 // Animator・Animation・Timeline のパネル用に、中身を JSON で書き出す。
 //
 // Unity の Animator の窓をそのまま映すと、ステートの図（GraphGUI が GL で描く）は
-// 画面なしの Unity では部品として取れず、空になった（2026-11-03、手元の plum-avatar）。
+// 画面なしの Unity では部品として取れず、空になった（2026-11-03、手元の 検証用アバタープロジェクト）。
 // しかも VRChat のアバターは Animator コンポーネントではなく Avatar Descriptor の
 // FX などにコントローラーを持たせるので、Unity の窓は選んでも空になる。
 // ここでは中身（レイヤー・ステートの位置・遷移・パラメーター、クリップのキー、

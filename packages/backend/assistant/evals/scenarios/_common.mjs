@@ -1,7 +1,7 @@
 // 変えた後の結果を読むときの共通の小道具
 import { flatten } from "../unity.mjs";
 
-export const AVATAR = "Chibi_SaltN_Kisekae";
+export const AVATAR = process.env.UNIBRIDGE_TEST_AVATAR ?? "Avatar";
 export const BODY = "Body_base";
 /** 顔のシェイプキー（表情）が付いているメッシュ */
 export const FACE = "Body";

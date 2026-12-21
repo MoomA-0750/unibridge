@@ -1,6 +1,6 @@
 # Plan — 構造的な変更（GameObject／コンポーネントの追加・削除）
 
-対象リポジトリ: unibridge / 作業機: gco
+対象リポジトリ: unibridge / 作業機: linux-host
 一次情報源: Vault `Human/Projects/Unibridge.md`、着手前の事実は `context.md`
 
 ---

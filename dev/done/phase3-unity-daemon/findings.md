@@ -4,7 +4,7 @@
 
 ## 結果: 25秒 → 0.4〜0.6秒。**プレビュー撮影も0.55秒**
 
-すべてgco実機・実アバタープロジェクト（plum-avatar-testproj）での実測。
+すべてlinux-host実機・実アバタープロジェクト（sample-avatar-testproj）での実測。
 「Unity側」は常駐が返した`elapsedMs`、「e2e」はジョブ投入から完了までの実時間。
 
 | 操作 | 従来（毎回起動） | e2e | Unity側 |

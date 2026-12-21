@@ -1,6 +1,6 @@
 # Context — 隠しているものの一覧＋個別に戻す（着手前に分かっていること）
 
-対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-06
+対象リポジトリ: unibridge / 作業機: linux-host / 起票 2026-08-06
 一次情報源: Vault `Human/Projects/Unibridge.md` の「I: 隠しているものの一覧＋個別に戻す」
 
 ---
@@ -61,7 +61,7 @@ Vaultの申し送りが「どれが戻すAPIなのか着手時に確認するこ
 
 - Redis: podman `unibridge-redis` 稼働中 / backend :3001 / frontend :3000 稼働中
 - 常駐Unityは落ちている（次のジョブで起動。初回25秒）
-- 検証用プロジェクト `~/Documents/git-cloned/plum-avatar-testproj`
+- 検証用プロジェクト `~/Documents/git-cloned/sample-avatar-testproj`
   - `Assets/Scene/base 1.unity`（12,040バイト）と
     `Assets/Amatousagi/Plum/Kaihen_prefab/Plum_kaihen.prefab`（10,769バイト）は
     **いま `m_RemovedGameObjects: []`**（前回の検証で復元済み）。

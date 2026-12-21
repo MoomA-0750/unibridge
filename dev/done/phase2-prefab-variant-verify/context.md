@@ -4,7 +4,7 @@
 
 Phase 2タスク4（Prefab対応）で「Prefabのネストしたケース（Prefab Variant、Prefab内Prefab）は
 未検証」という積み残しがあり、Phase 0/1/2を通じて申し送られ続けていた。
-gco上に実アバター`plum-avatar-testproj`が用意できたので、実データで検証する。
+linux-host上に実アバター`sample-avatar-testproj`が用意できたので、実データで検証する。
 
 ## 実プロジェクトのPrefab構成（Unityの`PrefabUtility`で調査した結果）
 

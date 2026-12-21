@@ -131,7 +131,7 @@ try {
   // 秘密ファイル群（これらは一切バンドルへ漏れないこと）
   fs.writeFileSync(
     path.join(srcConfig, "git-accounts.json"),
-    JSON.stringify([{ id: "acc-1", kind: "github", baseUrl: "https://github.com", username: "mooma", token: "SECRET-GITHUB-PAT", source: "settings" }]),
+    JSON.stringify([{ id: "acc-1", kind: "github", baseUrl: "https://github.com", username: "example-user", token: "SECRET-GITHUB-PAT", source: "settings" }]),
   );
   fs.writeFileSync(
     path.join(srcConfig, "web-push.json"),
@@ -163,7 +163,7 @@ try {
   assert.equal(bundle.vpmRepos?.[0].url, "https://vpm.example.com/a.json");
   assert.equal(bundle.vpmLocalOnlyWarnings?.length, 1);
   assert.ok("Sub/Pkg.zip" in (bundle.library?.links?.files ?? {}), "Windows の \\ キーが / に正規化される");
-  assert.equal(bundle.checklist.gitAccounts[0].username, "mooma");
+  assert.equal(bundle.checklist.gitAccounts[0].username, "example-user");
   assert.equal(bundle.checklist.hasEnvGiteaToken, true);
   assert.equal(bundle.checklist.webPush.configured, true);
   assert.equal(bundle.checklist.webPush.subscriptionCount, 1);

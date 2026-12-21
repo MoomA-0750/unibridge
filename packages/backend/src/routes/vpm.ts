@@ -307,7 +307,7 @@ vpmRouter.get("/installed", (c) => {
 // ---------------------------------------------------------------------------
 /**
  * `vrc-get outdated` の結果を、入っているもの（manifest）とレジストリのキャッシュが
- * 変わるまで使い回す。**開くたびに vrc-get を起動していた**（tofu で約0.3秒）。
+ * 変わるまで使い回す。**開くたびに vrc-get を起動していた**（検証機 で約0.3秒）。
  * 入れる・外す・更新・キャッシュの更新はどれもどちらかのファイルを書き換えるので、
  * その後は必ず読み直す
  */
@@ -331,7 +331,7 @@ async function outdatedKey(projectPath: string): Promise<string> {
 /**
  * 結果をディスクにも残す（プロジェクトごと、同じ鍵の間だけ使う）。
  * ★控えが1つだけで backend の中にしかなく、起動し直したあと・プロジェクトを切り替えたあとの最初の 1 回は
- *   vrc-get を起こしていた（tofu で 1.7 秒。--offline なので結果はファイルの中身だけで決まる）
+ *   vrc-get を起こしていた（検証機 で 1.7 秒。--offline なので結果はファイルの中身だけで決まる）
  */
 type OutdatedResult = Awaited<ReturnType<typeof vrcgetOutdated>>;
 const OUTDATED_DISK_MAX = 30;

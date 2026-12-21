@@ -38,7 +38,7 @@ Copy-Item -Recurse (Join-Path $repo "unity-editor") (Join-Path $Out "unity-edito
 Copy-Item -Recurse (Join-Path $repo "tool-data") (Join-Path $Out "tool-data")
 
 # 画面: Next standalone。pnpm のリンクの木は実体にしても next が隣の依存（@swc/helpers）を見つけられず動かなかったので
-# （tofu、2026-11-22）、画面だけを hoisted の木に deploy し直し（開発の依存も入れる）、そこで組む。
+# （Windows 環境、2026-11-22）、画面だけを hoisted の木に deploy し直し（開発の依存も入れる）、そこで組む。
 # ワークスペース全体を hoisted で入れると他 OS の依存まで取りに行き 25 分で終わらなかった
 $feSrc = Join-Path $Out "_fe"
 Run "pnpm --filter frontend deploy --legacy --config.node-linker=hoisted `"$feSrc`""

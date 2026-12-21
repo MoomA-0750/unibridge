@@ -1,6 +1,6 @@
 # Findings — 画面分割とルーティング
 
-実施日: 2026-07-31 / 環境: gco（Fedora Linux 44）/ 検証用プロジェクト: `plum-avatar-testproj`
+実施日: 2026-07-31 / 環境: linux-host（Fedora Linux 44）/ 検証用プロジェクト: `sample-avatar-testproj`
 
 ## 実測
 
@@ -16,7 +16,7 @@ PUT /api/projects/current  → HTTP 200 / 0.008秒
 | | |
 |---|---|
 | クリック → `/project/[id]` に遷移 | 即座（`<Link>` のクライアント遷移） |
-| ヘッダの表示 | `停止中` → `起動中…` → `常駐中 plum-avatar-testproj` |
+| ヘッダの表示 | `停止中` → `起動中…` → `常駐中 sample-avatar-testproj` |
 | プレビューが出るまで | 常駐の起動を含めて約25秒 |
 
 「開く」が積んだ撮影ジョブを `AutoPreviewContext.followCapture()` で追わせているので、

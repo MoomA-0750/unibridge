@@ -180,7 +180,7 @@ async function scriptList(root: string): Promise<string> {
 /**
  * スクリプトが増えた・減ったら、写しの Library/Bee（スクリプトのビルドの控え）を消す。
  * ★送り先を切り替えた写しで、Unity が前に作った送り先ごとのビルドの控え（ファイルの一覧）を使い回し、
- *   あとから足したスクリプト（UnibridgeAudit.cs）が入らずにコンパイルエラーになった（2026-11-13、salt-avatar
+ *   あとから足したスクリプト（UnibridgeAudit.cs）が入らずにコンパイルエラーになった（2026-11-13、検証用アバタープロジェクト
  *   の Android。アップロードが止まった）。消しても Unity が次に作り直す（1 分ほど）
  */
 async function clearStaleScriptCache(dst: string, onLog?: OnLog): Promise<void> {

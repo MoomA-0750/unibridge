@@ -1,7 +1,7 @@
 // 読むモードの操作の転送（POST /api/browser/readable/events・/readable/click）の検証を確かめる。
 //   cd packages/backend && npx tsx ../../dev/checks/browser-readable-events.check.mts
 // 別の口・空の HOME で backend を起こし、不正な操作が（ブラウザを起こす前に）断られることだけを見る。
-// 本物の操作（hover・入力・送信・スクロール）は、tofu の試験用の口のパネルで確かめる（docs/decisions.md 11-24）
+// 本物の操作（hover・入力・送信・スクロール）は、検証環境のパネルで確かめる（docs/decisions.md 11-24）
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";

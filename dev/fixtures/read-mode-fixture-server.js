@@ -1,9 +1,9 @@
-// 読むモード（ブラウザパネル）の試験用ページと、本物の POST の受け口（試験用。tofu の中で動かす）。
-// 使い方: tofu で `node read-mode-fixture-server.js`（127.0.0.1:3190）。サーバーのブラウザで http://127.0.0.1:3190/ を開き、
-//   手元から dev/tofu/read-mode-panel.mjs（playwright-core が要る。ssh -L 3120/3121 で試験用の口へ）で操作を確かめる。
-//   ダウンロードの試験は、downloads が本物へのジャンクションなので、落ちたファイル（fixture-*）を終わりに消す。
+// 読むモード（ブラウザパネル）の試験用ページと、本物の POST の受け口（試験用。backend と同じホストで動かす）。
+// 使い方: backend と同じホストで `node read-mode-fixture-server.js`（127.0.0.1:3190）。サーバーのブラウザで http://127.0.0.1:3190/ を開き、
+//   dev/checks/browser-read-auto.e2e.mjs などから操作を確かめる。
+//   ダウンロードの試験には専用の保存フォルダを使用する。
 //   リンク／ボタン: #dl #jsdl（ファイル）・#blm #blmjs（BLM の deeplink）・#blobdl #datadl（blob は未対応）
-// 試験用（コミットしない）: 読むモードの操作の転送を確かめるページと、本物の POST の受け口
+// 試験用: 読むモードの操作の転送を確かめるページと、本物の POST の受け口
 const http = require("http");
 const page = `<!doctype html><html><head><meta charset="utf-8"><title>fixture</title><style>body{font:16px sans-serif;padding:12px} #hvmenu{border:1px solid #888;padding:6px;background:#eef} [hidden]{display:none} #tall{height:2200px}</style></head><body>
 <h1>fixture</h1>

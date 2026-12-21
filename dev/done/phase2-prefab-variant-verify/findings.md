@@ -12,7 +12,7 @@
 
 ## 検証したPrefabの構成
 
-`plum-avatar-testproj`の`Assets/`配下6件は、偶然にも検証対象として理想的だった
+`sample-avatar-testproj`の`Assets/`配下6件は、偶然にも検証対象として理想的だった
 （詳細は`context.md`）:
 
 - **3段のVariantチェーン**: `Plum.fbx` → `Plum.prefab` → `Plum_kaihen` → `Plum_kaihen_kisekae`
@@ -177,7 +177,7 @@ Phase 1で重視した「サイレント失敗」にはなっていない。
 
 - 上記3件はいずれも**このタスクのスコープ（Variant・入れ子が動くかの検証）外**で、
   1セッション1タスクの方針に従い修正していない。次タスク候補として申し送る
-- **frontend（ブラウザ）での操作確認**: gcoではfrontendを起動しておらず、
+- **frontend（ブラウザ）での操作確認**: linux-hostではfrontendを起動しておらず、
   backendのAPIレベルまでで検証した。タスク4で実ブラウザ確認は済んでいるため、
   今回追加した観点（Variant・入れ子）が画面上どう見えるかは未確認
 - **Prefab Variantの構造的な変更**（Variant上でのGameObject追加・削除）の編集は

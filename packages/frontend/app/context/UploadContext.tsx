@@ -637,7 +637,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
 
       // 先に同意した内容のとおりなら、確認ダイアログを出さずに上げる（下の finally のあと）。
       // ★ここで return すると、finally のあとの「上げる」行まで飛ばしてしまい、同意どおりのときに限って
-      //   「下調べ中」のまま止まっていた（2026-11-14、Galaxy の kite で salt-avatar）
+      //   「下調べ中」のまま止まっていた（2026-11-14、Android 端末 で 検証用アバタープロジェクト）
       if (pre && preAgreementHolds(result, pre, reqInfo)) {
         go = result;
         setPrepared(result);

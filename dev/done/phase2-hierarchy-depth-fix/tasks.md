@@ -30,9 +30,9 @@ Hierarchyダンプが `JsonUtility` のネスト深さ10段制限で深さ11以�
 - [x] 壊れた`parentIndex`（範囲外・自己参照・前方参照）でも落ちない防御を入れる
 - [x] backendの型チェック（`tsc --noEmit`）→ エラー0
 
-## 検証（gco実機・実アバター）
+## 検証（linux-host実機・実アバター）
 
-- [x] 実アバター`plum-avatar-testproj`でダンプし、深さ11以上が出力されることを確認
+- [x] 実アバター`sample-avatar-testproj`でダンプし、深さ11以上が出力されることを確認
       → **最大深さ13、総数248→281（33件回復）**
 - [x] 切り捨てられていた36ノードとその子孫がすべて現れることを確認
 - [x] 全ノードが`components`/`position`等を持つことを確認

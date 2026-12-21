@@ -19,9 +19,9 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 - [x] 進捗を機械可読な形で `Debug.Log`（既存のSSE経路に乗る）
 - [x] 結果JSON（backendとのインターフェース）
 - [x] `DeleteAvatarRecord`（killされて残ったレコードの後始末用の入口）
-- [x] gco実機で検証（下記）
+- [x] linux-host実機で検証（下記）
 
-### 検証結果（gco実機、2026-08-01）
+### 検証結果（linux-host実機、2026-08-01）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -50,7 +50,7 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 - [x] Unityの強制終了（`lsof` でロックファイルからUnity本体のpidを引く）
 - [x] プラットフォームのループはbackendが持つ。`buildTargets: ["Win64", "Android"]`
       （Androidの実装・検証は今回やらない。構造だけ）
-- [x] gco実機で検証（下記）
+- [x] linux-host実機で検証（下記）
 
 ### 追加した設定（`config.upload`）
 
@@ -61,7 +61,7 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 | `UPLOAD_DELETE_RECORD_TIMEOUT_MS` | 5分 | 残骸削除のkillまで |
 | `UPLOAD_UNITY_TIMEOUT_MARGIN_MS` | 2分 | Unityの`-uploadTimeout`をkillより手前に置く幅 |
 
-### 検証結果（gco実機、2026-08-01）
+### 検証結果（linux-host実機、2026-08-01）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -99,9 +99,9 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 - [x] `app/components/UploadPanel.tsx` … **タスク5の器としての最小構成**
       （シーン選択・アバター名・確認ボタン・進捗・ログ・成功表示）
 - [x] `DockviewShell` の `EDITOR_PANELS` に「アップロード」タブを追加
-- [x] gco実機・実ブラウザで検証（下記）
+- [x] linux-host実機・実ブラウザで検証（下記）
 
-### 検証結果（gco実機・実ブラウザ、2026-08-01）
+### 検証結果（linux-host実機・実ブラウザ、2026-08-01）
 
 | | 内容 | 結果 |
 |---|---|---|
@@ -144,7 +144,7 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
       This avatar is too short. ...`）
 - [x] `UploadErrorNotice` が `logIssues` を箇条書きで出す
 
-### 検証結果（gco実機・実ブラウザ、2026-08-01）
+### 検証結果（linux-host実機・実ブラウザ、2026-08-01）
 
 `base 1.unity` のアバターをシーン上でスケール0.01に落とし（**ファイルは動かさない**。
 `.meta` 再生成の事故を避けるため、PrefabInstanceの `m_LocalScale` オーバーライドを
@@ -189,7 +189,7 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
       パネルはアンマウントされ、入力が消えるため）
 - [x] `UploadAgreementDialog` の「送る内容」にタグとサムネイルの指定を追加
 - [x] `UploadErrorNotice` の `ambiguous_target` の文言をパネルの導線に合わせた
-- [x] gco実機・実ブラウザで検証（下記）
+- [x] linux-host実機・実ブラウザで検証（下記）
 
 ### 設計判断: 上書きのとき入力欄の初期値をどうするか
 
@@ -203,7 +203,7 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
   「取り込む」ボタンで明示的に入力欄へ入れる形にした
 - **公開範囲は取り込まない**（勝手に埋めない方針。変えるときだけ選ばせる）
 
-### 検証結果（gco実機・実ブラウザ、2026-08-01）
+### 検証結果（linux-host実機・実ブラウザ、2026-08-01）
 
 対象の選択とパネルの挙動（VRChat側は何も変えていない）:
 
@@ -266,11 +266,11 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
       中止する）ので、正しい経路を塞ぐことはない
 - [x] `UploadErrorNotice` の `upload_failed` の文言を更新（「画像を変えないなら
       変更しないを選べ」に。従来は「撮り直すか別の画像に」しか言えなかった）
-- [x] gco実機で検証（下記）
+- [x] linux-host実機で検証（下記）
 
 **Unity側C#は変更不要**（`thumbnailPath` が空なら画像を送らない作りが既にある）。
 
-### 検証結果（gco実機・実ブラウザ、2026-08-02）
+### 検証結果（linux-host実機・実ブラウザ、2026-08-02）
 
 **合格条件クリア。同じ状態のまま2回続けて上書きし、2回とも成功した。**
 実アップロードはユーザーの許可を得て実施。使い捨てのアバター1体だけを使い、
@@ -390,7 +390,7 @@ Unity -batchmode -force-vulkan -projectPath <proj>
   "platform": "standalonewindows",
 
   "loggedIn": true,
-  "userDisplayName": "MoomA。",
+  "userDisplayName": "example-user。",
   "canPublishAvatars": true,
 
   "mode": "overwrite",             // "create" | "overwrite"
@@ -400,7 +400,7 @@ Unity -batchmode -force-vulkan -projectPath <proj>
     "id": "avtr_bb2ca...", "name": "Plum Base", "description": "Plum Base",
     "releaseStatus": "private", "version": 7,
     "updatedAt": "2026-05-24T05:15:39.0000000Z",   // UTC。末尾Zを付けてある
-    "thumbnailImageUrl": "https://...", "authorId": "usr_...", "authorName": "MoomA。",
+    "thumbnailImageUrl": "https://...", "authorId": "usr_...", "authorName": "example-user。",
     "ownedByCurrentUser": true
   },
 

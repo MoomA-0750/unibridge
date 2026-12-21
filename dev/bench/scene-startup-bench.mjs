@@ -6,7 +6,7 @@
 //   open: 頼んでから応答の頭・hello・最初の config・最初の1枚・頼んだ視点の1枚が届くまで（ms）と、最初の数枚の中身
 //   resize: 大きさを変えてから、新しい大きさの1枚が届くまで（3回）
 const [project, scenePath, times = "3"] = process.argv.slice(2);
-const BASE = process.env.BASE ?? "http://100.95.237.11:3001";
+const BASE = process.env.BASE ?? "http://127.0.0.1:3001";
 const hdr = { "X-Unibridge-Project": project };
 const W = 1600, H = 900;
 const POSE = { targetX: 0, targetY: 0.6, targetZ: 0, yaw: 200, pitch: 10, distance: 2.2, ortho: false };

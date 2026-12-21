@@ -1,6 +1,6 @@
 # Findings — S8 プレビューのストリームと視点操作
 
-作業機: gco（Fedora Linux 44 / Unity 2022.3.22f1 / plum-avatar-testproj）
+作業機: linux-host（Fedora Linux 44 / Unity 2022.3.22f1 / sample-avatar-testproj）
 実測日: 2026-08-13
 
 ---
@@ -61,7 +61,7 @@ Unityに一時的なプローブ（`PreviewProbe`）を入れて測り、測り�
 
 ### シーンのカメラを動かしていないこと（V6）
 
-ストリーム・視点操作・撮影を一通りやったあと、`plum-avatar-testproj` の
+ストリーム・視点操作・撮影を一通りやったあと、`sample-avatar-testproj` の
 `Assets/Scene/base 1.unity` の差分は**検証前と同じ**（6挿入2削除。カメラの
 `m_LocalPosition` / `m_LocalRotation` の差分なし）。
 

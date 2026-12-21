@@ -21,7 +21,7 @@ Unityジョブが失敗した時に、原因をAPI経由で見えるようにす
 - [x] 失敗時に抜粋を`onLog`へ流し、要約を`Error`メッセージに含める
 - [x] `tsc --noEmit` → エラー0
 
-## 検証（gco実機）
+## 検証（linux-host実機）
 
 - [x] 存在しないPrefabパスでジョブを失敗させ、`failedReason`に原因が出ること
 - [x] ログ抜粋がアロケータ統計で埋まらないこと
@@ -46,7 +46,7 @@ logs:
     [Unity] spawn: xvfb-run -a ...
     --- Unityログ中のエラー ---
     [UnibridgeTools] DumpPrefabHierarchy failed: System.ArgumentException: Path: ... does not exist
-    (全文: /home/mooma-0750/.local/share/unibridge/screenshots/unity.log)
+    (全文: /home/example-user/.local/share/unibridge/screenshots/unity.log)
 ```
 
 **フォールバック**（エラー行が無いログ）: 末尾が出て、`[ALLOC_*]`・`Peak *`・
@@ -70,7 +70,7 @@ logs:
 
 ## 持ち越し
 
-- **frontendでの見せ方**は未確認（gcoでfrontendを起動していないため）。
+- **frontendでの見せ方**は未確認（linux-hostでfrontendを起動していないため）。
   ジョブのログはSSEで表示される既存の仕組みに載るので、backendが正しい内容を
   流せば届くはずだが、実ブラウザでの確認はしていない
 - エラー行のパターンは実地で拾いながら育てる前提。現状は

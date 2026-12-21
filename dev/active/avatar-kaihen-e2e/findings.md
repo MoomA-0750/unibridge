@@ -177,7 +177,7 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
 - **E42** ★本物の衣装・髪で SDK の検査に1件（Streaming Mip Maps の無いテクスチャ）。Control Panel の
   「Auto Fix」相当が無かった → 記録を作る前に検査し、問題と「自動で直す」を出す（SDKの
   `Issue.fixThisIssue` をそのまま呼ぶ）（`c65fe31`）。直して下調べから自動でやり直せた
-- **E43** アップロード成功: `avtr_29f836ab-e54c-4df5-a17c-e6f74fbedd78`（Private、「unibridge e2e test」、
+- **E43** アップロード成功: `avtr_00000000-0000-4000-8000-000000000000`（Private、「unibridge e2e test」、
   52.5MB、ビルド148秒・送信70秒）。結果欄がシーン上の名前（Plum）を VRChat の名前のように出していた（`0dd8188`）
 - 未解明: 本番の前に常駐Unityが「起動した直後に通信失敗 → 起動し直し」を1回挟み、その間 backend の
   API が 408 を返した（後ろのジョブが8分詰まった）

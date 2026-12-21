@@ -34,7 +34,7 @@
       （文言は内部名ではなく画面上の表示名を使う）
 - [x] CSS（軸ラベル付きの横並び・色見本）
 
-## 4. 実機検証（gco・plum-avatar-testproj）
+## 4. 実機検証（linux-host・sample-avatar-testproj）
 
 - [x] Transform の Local Position を1軸だけ変更 → 変更した軸だけが変わり
       他の軸のフル精度が保たれることを確認（E2）

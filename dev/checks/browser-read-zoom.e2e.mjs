@@ -1,7 +1,7 @@
 // 読むモードの文字の大きさ（「⋮」の「−」「n%」「＋」の 1 行）を画面で確かめる: iframe を「幅÷倍率」で作って iframe ごと拡大する・サーバーのページと同じ幅で描く・
 // 差分で直した後も倍率が残る・スクロールの送り先がずれない。
 //   node dev/checks/browser-read-zoom.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
-// 前提: backend と画面、試験のページ（node dev/tofu/read-mode-fixture-server.js → 127.0.0.1:3190）が動いている
+// 前提: backend と画面、試験のページ（node dev/fixtures/read-mode-fixture-server.js → 127.0.0.1:3190）が動いている
 import { createRequire } from "module";
 import fs from "fs";
 import assert from "node:assert/strict";

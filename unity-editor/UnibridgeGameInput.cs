@@ -169,7 +169,7 @@ public static partial class UnibridgeTools
                     // ★Game の絵はカメラを絵の大きさで描き直しているが、UI のボタンの当たり判定は Unity の画面
                     //   （Screen）の大きさで決まる。パネルの画素のままだと、ClientSim の Accept などを押せなかった
                     // ★流している絵と Unity の画面の縦横比が違うと、真ん中から離れた所ほど押す位置がずれた（窓ありの
-                    //   Unity で、ClientSim のメニューの「Close Menu」を押すと隣の「Respawn」が押された。2026-11-06、tofu）。
+                    //   Unity で、ClientSim のメニューの「Close Menu」を押すと隣の「Respawn」が押された。2026-11-06、検証機）。
                     //   カメラの縦の画角はどちらも同じなので、横は真ん中からの距離を縦横比の比で直すと、同じ方向を指す。
                     //   VRChat のワールドの UI は空間に置く形（World Space）だけなので、これで当たる
                     float px = st.x, py = st.y;

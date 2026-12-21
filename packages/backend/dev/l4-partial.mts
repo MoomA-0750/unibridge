@@ -24,7 +24,9 @@ function W(s: string) { console.log(s); log.push(s); }
 
 const { config } = await import("../src/config.js");
 const { setCurrentProject, getCurrentProject } = await import("../src/projects/manager.js");
-setCurrentProject("plum-avatar-testproj");
+const testProject = process.env.UNIBRIDGE_TEST_PROJECT;
+if (!testProject) throw new Error("Set UNIBRIDGE_TEST_PROJECT to a disposable test project ID");
+setCurrentProject(testProject);
 const proj = getCurrentProject()!;
 
 const { jobsRouter } = await import("../src/routes/jobs.js");

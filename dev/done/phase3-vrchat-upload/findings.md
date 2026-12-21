@@ -1,8 +1,8 @@
 # 実測ログ
 
-環境: gco（Fedora Linux 44）/ Unity 2022.3.22f1 /
+環境: linux-host（Fedora Linux 44）/ Unity 2022.3.22f1 /
 `com.vrchat.base` 3.10.4 + `com.vrchat.avatars` 3.10.4 /
-検証用プロジェクト `~/Documents/git-cloned/plum-avatar-testproj`
+検証用プロジェクト `~/Documents/git-cloned/sample-avatar-testproj`
 
 調査用スクリプト: `Assets/Editor/UnibridgeUploadProbe.cs`（調査終了時に削除する）
 
@@ -12,7 +12,7 @@
 
 ```
 xvfb-run -a Unity -batchmode -force-vulkan \
-  -projectPath ~/Documents/git-cloned/plum-avatar-testproj \
+  -projectPath ~/Documents/git-cloned/sample-avatar-testproj \
   -executeMethod UnibridgeProbe.UploadProbe.ProbeBuilder -quit
 ```
 
@@ -47,7 +47,7 @@ Unity -batchmode ... -executeMethod UnibridgeProbe.UploadProbe.DumpBlueprintIds 
 ```
 [UploadProbe] opened scene: Assets/Scene/base.unity
 [UploadProbe] PipelineManager count=1
-[UploadProbe]   path=Plum blueprintId=avtr_bb2ca3b9-eb6f-4a5d-9a2c-ea63da9d64a6
+[UploadProbe]   path=Plum blueprintId=avtr_00000000-0000-4000-8000-000000000000
 ```
 
 **`base.unity` は実アバターの blueprint id を持つ。このシーンでのアップロードは禁止。**
@@ -224,7 +224,7 @@ OnGUIAvatarCheck(targetDescriptor);          // ← パネルのOnGUI前提
 
 ```
 xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
-  -projectPath ~/Documents/git-cloned/plum-avatar-testproj \
+  -projectPath ~/Documents/git-cloned/sample-avatar-testproj \
   -executeMethod UnibridgeProbe.UploadProbe.ProbeBuild \
   -probePrefab "Assets/Amatousagi/Plum/Kaihen_prefab/Plum_kaihen.prefab" \
   -probeSaveScene "Assets/UnibridgeProbe/upload-test.unity" \
@@ -252,10 +252,10 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 [UploadProbe] event: BuildProgress Bundle Built
 [UploadProbe] event: BuildProgress Processing Bundle
 [UploadProbe] event: BuildProgress Build Complete
-[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/plum-avatar/ee3c8501-f9e1-4cfc-bb6d-39ee97ea6927.vrca
+[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/sample-avatar/ee3c8501-f9e1-4cfc-bb6d-39ee97ea6927.vrca
 [UploadProbe] event: BuildState Success
 [UploadProbe] event: BuildState Idle
-[UploadProbe] Build OK in 32.7s, bundlePath=/tmp/DefaultCompany/plum-avatar/ee3c8501-....vrca
+[UploadProbe] Build OK in 32.7s, bundlePath=/tmp/DefaultCompany/sample-avatar/ee3c8501-....vrca
 [UploadProbe] bundle size=8111848 bytes
 [UploadProbe] done exitCode=0
 ```
@@ -268,7 +268,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 4. 対象シーンが保存済みであること
 
 **成果**:
-- `.vrca` 8,111,848 バイト（7.7MiB）が `/tmp/DefaultCompany/plum-avatar/` に出力
+- `.vrca` 8,111,848 バイト（7.7MiB）が `/tmp/DefaultCompany/sample-avatar/` に出力
 - ビルド 32.7秒 / プロセス全体 98.2秒
 - **ビルドターゲットの切り替えは不要**（既定で `StandaloneWindows64`）。
   ドメインリロードも発生していない
@@ -292,22 +292,22 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 保存先候補のファイル一覧（`~/.config/unity3d` と
 `~/.local/share/VRChatCreatorCompanion`、キャッシュ除く24件）を
 `creds-before.txt` として取得済み。VRChat 関連の痕跡は無し
-（`plum-avatar/prefs` は `UnityGraphicsQuality` と `unity.cloud_userid` の2キーのみ、
+（`sample-avatar/prefs` は `UnityGraphicsQuality` と `unity.cloud_userid` の2キーのみ、
 `Cookies/Library` は8バイトで実質空）。
 
 ### ログイン後の差分 → 保存先を特定
 
-ユーザー本人がgcoの実画面でGUIのUnityを起動し、
+ユーザー本人がlinux-hostの実画面でGUIのUnityを起動し、
 `VRChat SDK → Show Control Panel → Authentication` からログイン
 （パスワード・2FAコードの入力はユーザーが実施。AIは一切触れていない）。
 
 差分は3ファイルだけ:
 
 ```
-< 8      ~/.config/unity3d/DefaultCompany/plum-avatar/Cookies/Library
-> 562    ~/.config/unity3d/DefaultCompany/plum-avatar/Cookies/Library
-< 218    ~/.config/unity3d/DefaultCompany/plum-avatar/prefs
-> 1649   ~/.config/unity3d/DefaultCompany/plum-avatar/prefs
+< 8      ~/.config/unity3d/DefaultCompany/sample-avatar/Cookies/Library
+> 562    ~/.config/unity3d/DefaultCompany/sample-avatar/Cookies/Library
+< 218    ~/.config/unity3d/DefaultCompany/sample-avatar/prefs
+> 1649   ~/.config/unity3d/DefaultCompany/sample-avatar/prefs
 < 40332  ~/.config/unity3d/Preferences/Editor-5.x/Layouts/current/default-2022.dwlt
 > 40312  ~/.config/unity3d/Preferences/Editor-5.x/Layouts/current/default-2022.dwlt
 ```
@@ -333,7 +333,7 @@ E1F946CE2FD302B954E26AD92C0B30BF
 暗号化されていると見られる）
 
 **重要**: 保存先は `companyName`/`productName` で決まるため、
-`plum-avatar`（実プロジェクト）と `plum-avatar-testproj` は**同じ場所を共有する**。
+`sample-avatar`（実プロジェクト）と `sample-avatar-testproj` は**同じ場所を共有する**。
 プロジェクトのパスではなく `ProjectSettings.asset` の名前で決まる点に注意。
 
 ### 別プロセスからの復元 → **できる**
@@ -355,7 +355,7 @@ ControlPanel と同じ手順（`ApiCredentials.Load()` → `APIUser.InitialFetch
 [UploadProbe] ApiCredentials.Load()=True
 [UploadProbe] InitialFetchCurrentUser success, isAPIUser=True
 [UploadProbe] APIUser.IsLoggedIn=True
-[UploadProbe] displayName=MoomA。
+[UploadProbe] displayName=example-user。
 [UploadProbe] canPublishAvatars=True
 [UploadProbe] canPublishWorldsAndAvatars=True
 ```
@@ -377,7 +377,7 @@ ControlPanel と同じ手順（`ApiCredentials.Load()` → `APIUser.InitialFetch
 ```
 [UploadProbe] added 400 junk spheres (memory only, scene not saved)
 [UploadProbe] event: BuildProgress Build Complete
-[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/plum-avatar/c9400c79-....vrca
+[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/sample-avatar/c9400c79-....vrca
 [UploadProbe] Build unexpectedly SUCCEEDED in 88.8s
 ```
 
@@ -513,7 +513,7 @@ SDKは必要な部品を全部 `[PublicAPI] public static` で出している。
 
 ```
 xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
-  -projectPath ~/Documents/git-cloned/plum-avatar-testproj \
+  -projectPath ~/Documents/git-cloned/sample-avatar-testproj \
   -executeMethod UnibridgeProbe.UploadProbe.ProbeUploadManual \
   -probeConfirmUpload 1 \
   -probePrefab "Assets/Amatousagi/Plum/Kaihen_prefab/Plum_kaihen.prefab" \
@@ -527,9 +527,9 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 ```
 [UploadProbe] target=Plum_kaihen blueprintId=<EMPTY>
 [UploadProbe] safety check passed: blueprintId is empty => new avatar will be created
-[UploadProbe] APIUser.IsLoggedIn=True displayName=MoomA。
+[UploadProbe] APIUser.IsLoggedIn=True displayName=example-user。
 [UploadProbe] builder=VRC.SDK3A.Editor.VRCSdkControlPanelAvatarBuilder
-[UploadProbe] 1. CreateAvatarRecord OK in 1.1s, id=avtr_b3ef4ad0-c833-45b8-87e9-3dbf206336df
+[UploadProbe] 1. CreateAvatarRecord OK in 1.1s, id=avtr_00000000-0000-4000-8000-000000000000
 [UploadProbe]    assigned pm.blueprintId=avtr_b3ef4ad0-...
 [UploadProbe] 2. CopyrightAgreement.Agree(avtr_b3ef4ad0-...)=True in 0.4s
 [UploadProbe] event: BuildStart
@@ -539,7 +539,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 [UploadProbe] event: BuildProgress Bundle Built
 [UploadProbe] event: BuildProgress Processing Bundle
 [UploadProbe] event: BuildProgress Build Complete
-[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/plum-avatar/11015484-....vrca
+[UploadProbe] event: BuildSuccess /tmp/DefaultCompany/sample-avatar/11015484-....vrca
 [UploadProbe] 3. Build OK in 32.5s, bundle=... (8104734 bytes)
 [UploadProbe] 4. thumbnail cropped => .../latest.png
 [UploadProbe] upload progress: Preparing for file upload... 0 %
@@ -569,7 +569,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
 
 ```
 [UploadProbe] opened scene: Assets/Scene/base.unity
-[UploadProbe] target=Plum blueprintId=avtr_bb2ca3b9-eb6f-4a5d-9a2c-ea63da9d64a6
+[UploadProbe] target=Plum blueprintId=avtr_00000000-0000-4000-8000-000000000000
 [UploadProbe] REFUSING UPLOAD: blueprintId is not empty (avtr_bb2ca3b9-...).
               This would overwrite an existing avatar.
 ```

@@ -29,8 +29,8 @@ Unity -batchmode -force-vulkan -projectPath ... -executeMethod ... -quit
 |---|---|---|
 | `GET /api/scenes`（FSスキャンのみ、Unity不使用） | 0.26秒 | Phase 0 |
 | 同じ結果をUnity経由で取得（`list-scenes`） | 22.2秒 | Phase 0 |
-| **空プロジェクトでログ1行出すだけのメソッド** | **17秒** | 2026-07-31（gco） |
-| プレビュー撮影（冷起動 / 温起動） | 271秒 / 約25秒 | 2026-07-31（gco） |
+| **空プロジェクトでログ1行出すだけのメソッド** | **17秒** | 2026-07-31（linux-host） |
+| プレビュー撮影（冷起動 / 温起動） | 271秒 / 約25秒 | 2026-07-31（linux-host） |
 
 **何もしないメソッドが17秒**という事実が仮説を強く支持している。
 
@@ -42,7 +42,7 @@ Unity -batchmode -force-vulkan -projectPath ... -executeMethod ... -quit
    - 終了処理
    - 空プロジェクトと実アバタープロジェクト（185MB）での差
 2. **Unityを常駐させて指示を投げる方式が成立するか**
-   - `-quit`を外した常駐Unityがgco（Xvfb配下）で安定するか
+   - `-quit`を外した常駐Unityがlinux-host（Xvfb配下）で安定するか
    - Editor内に待ち受け（`HttpListener`等）を立てられるか
    - **往復時間を実測する**（ここが本命の数字）
 3. **常駐方式の落とし穴**

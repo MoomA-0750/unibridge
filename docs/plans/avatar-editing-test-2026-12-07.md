@@ -4,15 +4,15 @@
 
 ## やり方
 
-- 画面は手元の dev（`http://localhost:3107`、作業中のコード）→ トンネルで tofu の backend（`ssh -L 3001:127.0.0.1:3001 tofu`）→ tofu の Unity。反映せずに直しを確かめられる。
+- 画面は手元の dev（`http://localhost:3107`、作業中のコード）→ トンネルで windows-host の backend（`ssh -L 3001:127.0.0.1:3001 windows-host`）→ windows-host の Unity。反映せずに直しを確かめられる。
 - 入力は Playwright の `mouse`／`keyboard` だけ（部品の関数・API を直に呼んで操作の代わりにしない。結果の確認に読むのはよい）。
-- プロジェクトは試験用だけ: 改変は `salt-avatar-eval`（評価用の写し）、Files・配置は `ub-world-test`。アップロード・パッケージの追加や削除・git の操作はしない。
-- 控え: tofu の `C:\Users\MoomA\ub-app\verify-backup-20261207\`（salt-avatar-eval の Assets・ProjectSettings）。
+- プロジェクトは試験用だけ: 改変は `sample-avatar-eval`（評価用の写し）、Files・配置は `sample-world-test`。アップロード・パッケージの追加や削除・git の操作はしない。
+- 控え: windows-host の `C:\Users\example-user\ub-app\verify-backup-20261207\`（sample-avatar-eval の Assets・ProjectSettings）。
 - 各段の前後を撮り、`screen-auditor` に画像のパスだけを渡して点検する。
 
 ## 台本
 
-### A. 改変（salt-avatar-eval）
+### A. 改変（sample-avatar-eval）
 1. アセットの取り込み: Files の「アップロード」で画像を足し、Assets の下に置く
 2. ファイルの検索・選択・Ctrl／Shift の複数選択・右クリックメニュー・名前変更（日本語変換中の Enter）・複製・削除・ツリー展開・Space のプレビュー
 3. Files から Prefab を Hierarchy／Scene へ D&D
@@ -23,7 +23,7 @@
 8. 表情・メニュー: FaceEmo を開く（既存・新規。項目 9）・Hierarchy から Target Avatar へ D&D（項目 10）・表情の追加・VRC の Expression Menu／Parameters の値の編集・Animator の編集
 9. Undo／Redo（Ctrl+Z／Ctrl+Y）と History パネル、シーンの保存（Ctrl+S）
 
-### B. 画面の使い勝手（ub-world-test）
+### B. 画面の使い勝手（sample-world-test）
 1. タブの移動・ほかの枠へ分ける・閉じる・＋で足す・ペインの境目のドラッグ・レイアウトを戻す
 2. 窓の大きさ 1500×950・1024×700・800×600・390×844、拡大率 125%・150%
 3. 日本語と英語で同じ所を撮り比べる（切れ・折り返し・訳の抜け）
@@ -77,7 +77,7 @@
 - A の 5〜9（Inspector・マテリアル・Scene・表情とメニュー・Undo/Redo と保存）と、本人の指摘 2・8・9・10 の確認
 - B の英語の全パネル・狭い窓の全パネル・Files の実操作・キーボードだけの操作・右クリックメニュー
 - Scene の「ストリームを開始しています…」が残り続けた（見えない Chrome のせいか未切り分け）
-- ub-world-test の CSimTest が途中から未保存になった原因（再現せず。下の「B の残り: キーボード・右クリック・CSimTest」）
+- sample-world-test の CSimTest が途中から未保存になった原因（再現せず。下の「B の残り: キーボード・右クリック・CSimTest」）
 
 ## 改変の 8（表情・メニュー。FaceEmo）
 
@@ -112,20 +112,20 @@
 | C | Prefab を開いている間の Ctrl+S は何も起きない（知らせも無い） | 直していない（Prefab の編集はその場で保存される。アセットの未保存だけが残る端の場合） |
 | C | 履歴の行の名前は記録した時の言語のまま（英語の画面に日本語の「ステートを追加」などが混じる） | 直していない（名前は操作した画面が付けて保存する。Undo の行だけ表示の言語にした） |
 
-## B の残り: Files の実操作（ub-world-test）
+## B の残り: Files の実操作（sample-world-test）
 
 通った: 新規フォルダ・名前変更（変換確定の Enter では決めない）・Ctrl／Shift の複数選択・複数の削除・検索と Esc・Space のクイックルック。
 
 | 重さ | 起きること | 状態 |
 |---|---|---|
-| S | ダウンロードと開いていないプロジェクトの削除は「ゴミ箱から戻せます」と出しながら、Windows では完全に消していた（`gio` が無いと消す作り） | 直した（Windows はごみ箱へ。移せなければ消さずに失敗。trash.check と tofu のログオン中のセッションで確認。**backend は反映後に効く**） |
+| S | ダウンロードと開いていないプロジェクトの削除は「ゴミ箱から戻せます」と出しながら、Windows では完全に消していた（`gio` が無いと消す作り） | 直した（Windows はごみ箱へ。移せなければ消さずに失敗。trash.check と windows-host のログオン中のセッションで確認。**backend は反映後に効く**） |
 | A | スクリプトの重複などでコンパイルエラーになると Unity が起きず、削除も Unity 経由なので画面から抜け出せない。理由は「予期しないエラー」と英語 | 直した（理由と直し方を表示の言語で出す・削除だけは Unity を通さずゴミ箱へ。compile-blocked-delete.check。**反映後に実機で確かめる**） |
 | A | 画面の下の方で開いた右クリックのメニューは、「新規作成」を開くと下の項目が窓の外になり押せない | 直した（E2E filesCreateDuplicate） |
 | B | 新規作成の直後に名前の欄が一瞬で閉じる（焦点を行へ戻す処理が奪う） | 直した（E2E filesCreateDuplicate） |
 | B | Ctrl+D と「複製」がフォルダと複数選択で効かない | 直した（E2E filesCreateDuplicate） |
-| S | Unity の起こし直しを伴う操作の間、Scene の配信を 0.1 秒ごとに開き直し、tofu に ffmpeg が 300 個超残ってメモリを使い切る | 直した（E2E busyStreamNoStorm。**backend の漏れの直しは反映後に効く**） |
+| S | Unity の起こし直しを伴う操作の間、Scene の配信を 0.1 秒ごとに開き直し、windows-host に ffmpeg が 300 個超残ってメモリを使い切る | 直した（E2E busyStreamNoStorm。**backend の漏れの直しは反映後に効く**） |
 
-## B の残り: 英語・狭い窓の全 32 パネル（ub-world-test）
+## B の残り: 英語・狭い窓の全 32 パネル（sample-world-test）
 
 訳の抜けは無し（英語の画面の日本語は、ログの行・利用者や Claude が付けた名前・レシピの中身だけ）。
 
@@ -151,11 +151,11 @@ CSimTest の未保存: 履歴に操作の記録が無いまま汚れていた。
 
 低い窓のメニューの点検: プラグインのメニューの長いパスが末尾で切れて見分けにくい（指を置くと全文が出るようにした。切れる表示そのものは残る）。
 
-## 反映後の確かめ（2026-12-08、tofu に入れた版の画面）
+## 反映後の確かめ（2026-12-08、windows-host に入れた版の画面）
 
 | 項目 | 結果 |
 |---|---|
-| ファイルの送信で Unity を起こし直さない（表の 2・13 の実送信） | 通った（`ub-world-test` に PNG 6 枚。Unity の PID は変わらない） |
+| ファイルの送信で Unity を起こし直さない（表の 2・13 の実送信） | 通った（`sample-world-test` に PNG 6 枚。Unity の PID は変わらない） |
 | まとめ送りの読み込みの相乗り | 通った（6 枚で `asset-refresh` は 2 回） |
 | 削除がごみ箱に入る | 通った（`.meta` と一緒に Windows のごみ箱） |
 | コンパイルエラーのまま `.cs` を削除できる | 通った（同名クラス 2 つ。78 秒で削除、理由は日本語） |
@@ -164,5 +164,5 @@ CSimTest の未保存: 履歴に操作の記録が無いまま汚れていた。
 | FaceEmo の取り込み | **落ちた → 直して通った**（1 つめのダイアログから NullReferenceException。decisions.md 12-08） |
 
 残り:
-- 「FaceEmo を開く」を押した画面に、ダイアログの帯と小窓が出ないことが時々ある（10 回ほどのうち 3 回。tofu が重い間に 2 回、軽くなってから 1 回）。開き直すと出る。記録を付けた 5 回では起きず、原因は未特定。推測は、ブラウザの同じ相手への接続の枠が埋まって状態の問い合わせが出ない
+- 「FaceEmo を開く」を押した画面に、ダイアログの帯と小窓が出ないことが時々ある（10 回ほどのうち 3 回。windows-host が重い間に 2 回、軽くなってから 1 回）。開き直すと出る。記録を付けた 5 回では起きず、原因は未特定。推測は、ブラウザの同じ相手への接続の枠が埋まって状態の問い合わせが出ない
 - コンパイルエラーの削除のあとも、Inspector の「APIエラー (HTTP 400)」の箱は「再試行」を押すまで残る

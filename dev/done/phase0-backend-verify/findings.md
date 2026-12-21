@@ -5,7 +5,7 @@
 Docker Desktop導入のためユーザーがマシン再起動する必要が生じ、Redis起動前で一旦中断。
 以下は再開時にそのまま使える確定情報。
 
-### to-fu の環境状況（確認済み）
+### windows-host の環境状況（確認済み）
 
 | 項目 | 状況 |
 |---|---|
@@ -17,21 +17,21 @@ Docker Desktop導入のためユーザーがマシン再起動する必要が生
 | WSL | 有効だがディストロ未導入 |
 | vrcget | **未導入**。winget に `anatawa12.vrc-get` 1.9.2 あり（`winget install anatawa12.vrc-get`） |
 | cargo | 未導入（vrcgetはwinget経由で入れる想定） |
-| Tailscale | 導入済み・稼働中（to-fu = 198.51.100.11） |
+| Tailscale | 導入済み・稼働中（windows-host = 198.51.100.11） |
 
 ### ALCOM(VCC)管理下のプロジェクト
 
 設定ファイル: `%LOCALAPPDATA%\VRChatCreatorCompanion\settings.json`（ALCOM。`%APPDATA%`側は無し）
 → `registry.ts` の `findAlcomSettingsPath()` は **Local を先に見るので正しく当たる**。
 
-`defaultProjectPath` = `C:\Users\MoomA\Documents\git-cloned` → **PROJECTS_ROOT はここでよい**
+`defaultProjectPath` = `C:\Users\example-user\Documents\git-cloned` → **PROJECTS_ROOT はここでよい**
 （unibridgeリポジトリ自身も同じ階層にあるが、`Assets/` が無いのでスキャン対象外になる）
 
 | プロジェクト | Assets | .git | vpm-manifest | remote |
 |---|---|---|---|---|
-| chocolat-avatar | ○ | ○ | ○ | `http://gitea.home.example:3000/mooma-0750/chocolat-avatar.git` |
-| rurune-avatar | ○ | × | ○ | — |
-| plum-avatar | ○ | ○ | ○ | `http://gitea.home.example:3000/mooma-0750/plum-avatar.git` |
+| sample-avatar-2 | ○ | ○ | ○ | `http://gitea.home.example:3000/example-user/sample-avatar-2.git` |
+| sample-avatar-3 | ○ | × | ○ | — |
+| sample-avatar | ○ | ○ | ○ | `http://gitea.home.example:3000/example-user/sample-avatar.git` |
 
 ALCOMのuserRepos（`registries` APIで拾えるはず）: lilxyzw / bd_(nadena) / anatawa12 / VRM Converter / Azukimochi ほか。
 いずれも `localPath` にローカルキャッシュJSONあり → `fetchRegistry` のローカル優先パスが効く想定。
@@ -40,34 +40,34 @@ ALCOMのuserRepos（`registries` APIで拾えるはず）: lilxyzw / bd_(nadena)
 
 `http://gitea.home.example:3000/api/v1/version` → **200 OK, `{"version":"1.26.1"}`**
 
-現居住地LANは 192.168.0.x なので直接届かないはずだが、Tailscale経由のサブネットルート（truenas等）で
-**192.168.1.x に到達できている**。context.md の「未検証」は解消。Gitea連携の検証は実施可能。
+現居住地LANは 192.0.2.x なので直接届かないはずだが、Tailscale経由のサブネットルート（truenas等）で
+**198.51.100.x に到達できている**。context.md の「未検証」は解消。Gitea連携の検証は実施可能。
 
 ### ユーザー判断（2026-07-27）
 
-- **Redis**: Docker Desktop を導入する（`docker-compose.yml` / `pnpm docker:up` がそのまま使え、gco側とも手順が揃うため）。ユーザーがオプション機能有効化＋再起動を実施予定。
-- **git write系（commit/push）の検証対象**: **plum-avatar をコピーして git init し直したものを使う**。実アバターリポジトリを汚さない。
+- **Redis**: Docker Desktop を導入する（`docker-compose.yml` / `pnpm docker:up` がそのまま使え、linux-host側とも手順が揃うため）。ユーザーがオプション機能有効化＋再起動を実施予定。
+- **git write系（commit/push）の検証対象**: **sample-avatar をコピーして git init し直したものを使う**。実アバターリポジトリを汚さない。
 
 ### 再開時の手順（このセッションの続き）
 
 1. Docker Desktop 起動確認 → `pnpm docker:up` で Redis 起動
 2. `winget install anatawa12.vrc-get` → `vrc-get --version` 確認
-3. plum-avatar を `C:\Users\MoomA\Documents\git-cloned\phase0-testproj` 等にコピー → `.git` を消して `git init`
+3. sample-avatar を `C:\Users\example-user\Documents\git-cloned\phase0-testproj` 等にコピー → `.git` を消して `git init`
    （Library/ は巨大なのでコピー除外してよい。vrcget/シーン一覧の検証には Assets/ と Packages/ があればよい）
-4. `unity-editor/BoxportTools.cs` を検証用プロジェクトの `Assets/Editor/` に配置
+4. `unity-editor/UnibridgeTools.cs` を検証用プロジェクトの `Assets/Editor/` に配置
 5. `packages/backend/.env` を作成（下記）
 6. `pnpm install` → `pnpm --filter backend dev`
 7. 各APIを実際に叩いて tasks.md の判定欄を埋める
 
-`.env` の内容（`.env.example` から to-fu 用に確定させたもの）:
+`.env` の内容（`.env.example` から windows-host 用に確定させたもの）:
 
 ```
 PORT=3001
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 UNITY_EDITOR_PATH=C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe
-PROJECTS_ROOT=C:\Users\MoomA\Documents\git-cloned
-SCREENSHOT_DIR=C:\Users\MoomA\AppData\Local\Temp\unibridge\screenshots
+PROJECTS_ROOT=C:\Users\example-user\Documents\git-cloned
+SCREENSHOT_DIR=C:\Users\example-user\AppData\Local\Temp\unibridge\screenshots
 GITEA_BASE_URL=http://gitea.home.example:3000
 GITEA_TOKEN=（要発行: Gitea > Settings > Applications > Generate Token）
 ```
@@ -84,7 +84,7 @@ Docker Desktop導入完了後に再開。以下は**実際にAPIを叩いた結�
 |---|---|
 | Docker | 29.6.2 / Compose v5.3.1、Docker Desktop稼働中 |
 | vrc-get | `winget install anatawa12.vrc-get` で 1.9.2 導入。`%LOCALAPPDATA%\Microsoft\WinGet\Links\vrc-get.exe` |
-| 検証用プロジェクト | `C:\Users\MoomA\Documents\git-cloned\phase0-testproj`（plum-avatarのAssets/Packages/ProjectSettings/UserSettingsをコピー、Library除外で165MB）。`git init`済み、`Assets/Editor/BoxportTools.cs`配置済み |
+| 検証用プロジェクト | `C:\Users\example-user\Documents\git-cloned\phase0-testproj`（sample-avatarのAssets/Packages/ProjectSettings/UserSettingsをコピー、Library除外で165MB）。`git init`済み、`Assets/Editor/UnibridgeTools.cs`配置済み |
 | `.env` | `packages/backend/.env` 作成済み（GITEA_TOKENのみ空） |
 | `pnpm install` | 成功（10秒）。`pnpm-lock.yaml`新規生成。esbuild/msgpackr-extractのビルドも通る |
 | Redis | **未起動**（下記の制約により保留中） |
@@ -121,10 +121,10 @@ Docker Desktop導入完了後に再開。以下は**実際にAPIを叩いた結�
 ### モジュール別の実測結果
 
 #### `projects/*` + `routes/projects.ts` — 動作OK
-- `GET /api/projects` → 4件検出（phase0-testproj / chocolat-avatar / rurune-avatar / plum-avatar）。
+- `GET /api/projects` → 4件検出（phase0-testproj / sample-avatar-2 / sample-avatar-3 / sample-avatar）。
   `hasGit`・`remoteUrl`・`lastModified` すべて正しい。unibridgeリポジトリ自身はAssets/が無く正しく除外された
 - `PUT /api/projects/current` → 即応、状態ファイル永続化OK
-- `GET /api/projects/current/meta` → `productName: plum-avatar`（コピー元のProjectSettings由来）、
+- `GET /api/projects/current/meta` → `productName: sample-avatar`（コピー元のProjectSettings由来）、
   `unityVersion: 2022.3.22f1`、VPM+UPMパッケージのマージ・重複排除も期待通り
 
 #### `routes/scenes.ts` — 動作OK
@@ -165,7 +165,7 @@ User-Agentの有無に関係なく403なので、URL形式かCDN側のブロッ�
 vrc-getに寄せるのが妥当**（`vrcget`継続はVault側で確定済みの方針とも整合）。
 
 なお `POST /api/vpm/registries/sync-alcom` は動作し13件追加された（副作用として
-`PROJECTS_ROOT/.boxport-vpm-registries.json` が作られる）。
+`PROJECTS_ROOT/.unibridge-vpm-registries.json` が作られる）。
 
 #### `git/local.ts` + `routes/git.ts`（local系） — 動作OK、軽微なバグ1件
 実測済み: `status` / `log` / `branches` / `diff` / `diff --staged` / `stage` / `commit` / `push` / `pull` / `checkout`
@@ -192,7 +192,7 @@ vrc-getに寄せるのが妥当**（`vrcget`継続はVault側で確定済みの�
 - **パストラバーサル防御が破れる（実証済み）**
   `resolveSafe()` が `resolved.startsWith(base)` のみで判定しているため、
   現在のプロジェクトが `phase0-testproj` のとき `../phase0-testproj-evil/secret.txt` で
-  **プロジェクト外のファイルを読み出せた**（無関係な `../plum-avatar/...` は正しく拒否される）。
+  **プロジェクト外のファイルを読み出せた**（無関係な `../sample-avatar/...` は正しく拒否される）。
   同じヘルパーを使う `PUT /content` は**プロジェクト外への書き込み**も通る
 
 ### Redis起動後の検証（`jobs/*`・`unity/process.ts`）
@@ -206,14 +206,14 @@ Redis復旧時、**ioredisがバッファしていた投入がフラッシュさ
 Redisダウン中に投げられていた `screenshot` ジョブ（id=1）が自動的に実行された**。
 キュー投入→worker実行→`job.log()`蓄積→state遷移（completed/failed）はすべて期待通り動作。
 
-#### `unity/process.ts` + `BoxportTools.cs` — **end-to-endで成功**
+#### `unity/process.ts` + `UnibridgeTools.cs` — **end-to-endで成功**
 
 `screenshot`ジョブ（id=1）が完走し、実際のレンダリング画像が生成された。
 
 - 所要時間: **5分7秒**（`processedOn`→`finishedOn`。Library無しの初回フルインポート込み）
   - 内訳の手がかり: compile time 42秒、domain reload 34秒
-- `-force-vulkan` は **to-fu（RTX 3060）のバッチモードで正常動作**（`Forcing GfxDevice: Vulkan` → vulkan-1.dll ロード成功）
-- `latest.png`（165KB）生成 → `.boxport-thumbnails/phase0-testproj.png` へのコピーも成功
+- `-force-vulkan` は **windows-host（RTX 3060）のバッチモードで正常動作**（`Forcing GfxDevice: Vulkan` → vulkan-1.dll ロード成功）
+- `latest.png`（165KB）生成 → `.unibridge-thumbnails/phase0-testproj.png` へのコピーも成功
 - Unityログに `abort_threads: Failed aborting id: ...` が出ており、`TOLERATED_EXIT_CODES` の
   コメントにある擬似エラーの前提は実在する。ただし今回は exit 0 で完了した
 
@@ -260,8 +260,8 @@ you must specify a branch on the command line.
 
 | エンドポイント | 結果 |
 |---|---|
-| `GET /remote/ping` | OK（`login: mooma-0750`、トークン疎通確認） |
-| `GET /remote/repo?owner=mooma-0750&repo=plum-avatar` | OK（`default_branch: main`） |
+| `GET /remote/ping` | OK（`login: example-user`、トークン疎通確認） |
+| `GET /remote/repo?owner=example-user&repo=sample-avatar` | OK（`default_branch: main`） |
 | `GET /remote/branches` | OK（`main` 1件） |
 | `GET /remote/commits?limit=3` | OK（limitは正しく効く） |
 | `GET /remote/file?path=.gitignore` | OK（base64デコード正常） |
@@ -396,11 +396,11 @@ Phase 1の「撮影ボタン → プレビュー表示」の待ち時間は、**
 7. **`routes/jobs.ts` の一覧整形で `status` に job名を入れている**
    `format()` が `status: j.data.name` としており、`name` と同じ値。状態が取れていない。
 
-8. **`config.ts` / 状態ファイル名に `boxport` が残っている**
-   `.boxport-state.json`, `.boxport-vpm-registries.json`, `.boxport-thumbnails`,
-   `os.tmpdir()/boxport/screenshots`、環境変数 `BOXPORT_SCREENSHOT_DIR`、
-   Unity側メソッド名 `BoxportTools.*`。リネーム要否の判断が必要
-   （Unity側C#のクラス名と環境変数名は BoxportTools.cs と対で変える必要がある）。
+8. **`config.ts` / 状態ファイル名の命名を統一する必要があった**（現在の名称で表記）
+   `.unibridge-state.json`, `.unibridge-vpm-registries.json`, `.unibridge-thumbnails`,
+   `os.tmpdir()/unibridge/screenshots`、環境変数 `UNIBRIDGE_SCREENSHOT_DIR`、
+   Unity側メソッド名 `UnibridgeTools.*`。リネーム要否の判断が必要
+   （Unity側C#のクラス名と環境変数名は UnibridgeTools.cs と対で変える必要がある）。
 
 ### B. 実機で確かめる必要がある点
 
@@ -409,9 +409,9 @@ Phase 1の「撮影ボタン → プレビュー表示」の待ち時間は、**
   PATH上の `.exe` を解決できるか（shell:false のため拡張子解決に注意）を実測する。
 - `vrcgetOutdated()` が期待する `--format json` オプションが vrc-get 1.9.2 に存在するか
   （出力スキーマ `{name, installed_version, latest_version}` も含めて要確認）。
-- `unity/process.ts` は `-force-vulkan` を常時付ける。to-fu は RTX 3060 で Vulkan対応だが、
-  batchmodeで不要／有害でないか要確認。また `BoxportTools.CaptureScreenshot` が
-  `latest.png` を `BOXPORT_SCREENSHOT_DIR` に吐く実装になっているか **BoxportTools.cs 未読** のため要確認。
+- `unity/process.ts` は `-force-vulkan` を常時付ける。windows-host は RTX 3060 で Vulkan対応だが、
+  batchmodeで不要／有害でないか要確認。また `UnibridgeTools.CaptureScreenshot` が
+  `latest.png` を `UNIBRIDGE_SCREENSHOT_DIR` に吐く実装になっているか **UnibridgeTools.cs 未読** のため要確認。
 - `projects/watcher.ts` の chokidar が Unity プロジェクト規模（Library除外しても数万ファイル）で
   Windows上どの程度のリソースを食うか。
 - `git/local.ts` の `localStatus()` は `git status --porcelain=v1 -u` を使うため、

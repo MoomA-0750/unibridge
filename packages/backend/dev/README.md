@@ -32,7 +32,7 @@ npx tsx dev/<名前>.mts
   **Redisが居ないと2分間ハングする**。最後に `process.exit(0)` を置く
 - Unityを起こすものは終わりに `stopUnityDaemon(...)` を呼ぶ。
   途中で落ちたときは常駐が残るので `pgrep -lf "Unity.app/Contents/MacOS/Unity"`
-- 検証用プロジェクトは `plum-avatar-testproj`。
+- 検証用プロジェクトは `検証用に作成したアバタープロジェクト`。
   **元から `.cs.meta` が4件untrackedにある**のが「きれいな状態」
 
 ## 一覧

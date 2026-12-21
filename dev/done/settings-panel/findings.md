@@ -1,6 +1,6 @@
 # Findings — S4a 設定パネル＋VPMリポジトリ管理（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `context.md` 3章、進め方は `plan.md`。
 
 ---
@@ -129,4 +129,4 @@ S4bの「パネルを開いた時に自動更新」を待たずにその場で�
 |---|---|---|
 | `~/.local/share/VRChatCreatorCompanion/settings.json` | scratchpadにコピー | **リポジトリ5件が増えた**（ユーザーの意図どおり。元は bd_ のみ） |
 | `~/.unibridge/vpm-registries.json` | scratchpadにコピー | 変更なし（bd_ の写しが残っている。一覧では settings.json 側が優先されるので二重には出ない） |
-| `plum-avatar-testproj/Packages/vpm-manifest.json` | scratchpadにコピー | 変更なし（インストール操作はしていない） |
+| `sample-avatar-testproj/Packages/vpm-manifest.json` | scratchpadにコピー | 変更なし（インストール操作はしていない） |

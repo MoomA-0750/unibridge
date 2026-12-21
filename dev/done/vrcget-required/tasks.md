@@ -33,7 +33,7 @@
 - [x] `SettingsPanel.tsx`: 「パッケージ管理ツール」の文言（HTTP比較の話を消す）
 - [x] `ui.module.css`: `.settingsWarn` の中の段落・箇条書き・ボタンの間隔だけ追加
 
-## 3. 検証（gco実機・実ブラウザ）
+## 3. 検証（linux-host実機・実ブラウザ）
 - [x] V1 vrc-getがある状態: `/status` は `engine: "vrc-get"`、一覧8件、
       `vrcgetAvailable: true`、設定の「置き場」から `vpmRegistriesFile` が消えた
 - [x] V2 vrc-getが無い環境（`PATH` と `HOME` を分けた別プロセス :3099）:

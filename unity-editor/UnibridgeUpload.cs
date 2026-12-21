@@ -1099,7 +1099,7 @@ public static class UnibridgeUpload
                 result.bundleBytes = new FileInfo(bundlePath).Length;
                 Debug.Log($"{Tag} step built {bundlePath} ({result.bundleBytes} bytes)");
                 // ★VRChat の大きさの上限を越えたバンドルを送らない。Android/iOS で上限（10MB・展開後 40MB）の約 2 倍の
-                //   版が上がり、クライアントで「Security Checks Failed」になって使えなかった（2026-11-19、salt-avatar。
+                //   版が上がり、クライアントで「Security Checks Failed」になって使えなかった（2026-11-19、検証用アバタープロジェクト。
                 //   SDK の窓を通さないので SDK の確かめが効いていなかった）
                 if (!await CheckBundleSize(bundlePath, result.bundleBytes)) return;
                 if (fingerprint != null) KeepBundle(bundlePath, fingerprint);
@@ -1559,7 +1559,7 @@ public static class UnibridgeUpload
     /// <summary>
     /// ★Quest・iOS で、ビルドの中（NDMF）で VRCQuestTools がモバイル用のシェーダーに変換するアバターは、
     ///   この検査（変換前のアバターを見る）の「unsupported shader」を数えない。数えると、変換を使う限り必ず
-    ///   止まり、Claude がプロジェクト専用のアップローダーで検査を飛ばして上げていた（2026-11-14、salt-avatar。
+    ///   止まり、Claude がプロジェクト専用のアップローダーで検査を飛ばして上げていた（2026-11-14、検証用アバタープロジェクト。
     ///   11/3 の Quest 版もそれで上がっていた）。SDK のビルド（Build）自体はこの検査をしないので、変換に
     ///   失敗すればビルドの失敗として出る
     /// </summary>

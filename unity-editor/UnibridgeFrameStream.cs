@@ -137,7 +137,7 @@ public static partial class UnibridgeTools
     /// </summary>
     /// <summary>
     /// 描いた後、読み終わるのをこの時間までは同じ tick の中で待つ。★次の tick（約10ms おき）まで
-    /// 待つと、GPU から読めるまでが 21〜32ms に揺れ、間が空いて見えた（2026-11-03、tofu）
+    /// 待つと、GPU から読めるまでが 21〜32ms に揺れ、間が空いて見えた（2026-11-03、検証機）
     /// </summary>
     private const int ReadbackSpinMs = 4;
 

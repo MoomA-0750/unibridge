@@ -20,7 +20,7 @@
 
 ## 【実測済み】2026-08-02 に測った事実（推測ではない）
 
-`Body`（SkinnedMeshRenderer、`plum-avatar-testproj` の `base 1.unity`）で
+`Body`（SkinnedMeshRenderer、`sample-avatar-testproj` の `base 1.unity`）で
 一時的な調査コードを入れて計測した。**調査コードはコミットしていない。**
 
 ### 1. 参照先の型は `SerializedProperty.type` から取れる。値がnullでも取れる
@@ -96,7 +96,7 @@ localId 一致のオブジェクトを引く形になる。
 
 ## 検証環境
 
-- gco（Fedora Linux 44）。`~/Documents/git-cloned/plum-avatar-testproj`
+- linux-host（Fedora Linux 44）。`~/Documents/git-cloned/sample-avatar-testproj`
 - 検証対象の例: `base 1.unity` の `Plum/Body`（SkinnedMeshRenderer、
   マテリアル2枚 `Plum_Face` / `Plum_Face_Effect`）
 - **アセットファイルは動かさない**（`.meta` 再生成でGUIDが変わる事故がある）

@@ -30,7 +30,7 @@
 - [x] `HierarchyPanel.tsx`: 編集・追加・削除の成功後に `bumpHistory()`、
       ジョブ投入時に `label` を渡す
 
-## 3. 検証（`plan.md` 4章、gco実機）
+## 3. 検証（`plan.md` 4章、linux-host実機）
 
 - [x] H1 値の編集（シーン）
 - [x] H2 値の編集（Prefab）
@@ -90,7 +90,7 @@
 - [x] `components/HierarchyPanel.tsx`: 巻き戻し後にダンプし直して選択を保つ／解除する
 - [x] `project/[id]/ProjectWorkspace.tsx`: 巻き戻し後の `requestRecapture()`
 
-## 9. 検証（`plan.md` 8章、gco実機）
+## 9. 検証（`plan.md` 8章、linux-host実機）
 
 - [x] R1 値の編集（シーン）を巻き戻す
 - [x] R2 値の編集（Prefab）を巻き戻す

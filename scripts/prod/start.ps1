@@ -1,7 +1,7 @@
-﻿# unibridge を本番の形で起こす（Windows・tofu 用）。
+﻿# unibridge を本番の形で起こす（Windows）。
 #   backend: tsx watch のまま（src/index.ts の時刻を更新すると読み直す。反映の手順は今までどおり）
 #   画面:    next build してから next start（3000 番）。front.ps1 を呼ぶ
-# 予定の仕事（ub-test-dev）からこれを呼ぶ。ログは -LogDir（既定は %LOCALAPPDATA%\unibridge-logs）
+# タスク スケジューラからも起動できる。ログは -LogDir（既定は %LOCALAPPDATA%\unibridge-logs）
 param([string]$LogDir = (Join-Path $env:LOCALAPPDATA "unibridge-logs"))
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path

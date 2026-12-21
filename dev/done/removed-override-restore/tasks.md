@@ -34,7 +34,7 @@
       （ダンプし直し → 戻したものを選ぶ → `requestRecapture()` → `bumpHistory()`）
 - [x] `components/HistoryPanel.tsx`: `describeDetail` の1行
 
-## 4. 検証（`plan.md` 6章、gco実機）
+## 4. 検証（`plan.md` 6章、linux-host実機）
 
 - [x] X1 シーンで削除 → 一覧に出る
 - [x] X2 1件だけ戻す（`m_RemovedGameObjects` が減る・`Plum.prefab` 無変更）

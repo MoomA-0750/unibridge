@@ -82,7 +82,7 @@ Vault `Human/Projects/Unibridge.md` の「T1: frontend土台＋プロジェク�
 
 ### 次に必要な操作（ユーザー側）
 
-- Tailscale経由でのスマホ実機からの動作確認（`http://to-fu.tailnet.example:3000`）。
+- Tailscale経由でのスマホ実機からの動作確認（`http://unity-host.example.net:3000`）。
   backend/frontendは起動済み・`allowedDevOrigins`も設定済みなので、実機でアクセスして
   操作できるかを見てもらうだけでよい
 

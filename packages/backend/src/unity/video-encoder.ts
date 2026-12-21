@@ -7,7 +7,7 @@ import { reportLog } from "../logs/bus.js";
 // Scene・Game の配信を動画（H.264）にする
 //
 // JPEG を1枚ずつ送ると、960×540 で動かし続けて約3.8Mbps 要る。H.264 は前の絵との
-// 差分だけを送れるので、tofu の実測では 0.6Mbps で JPEG より高い画質になった
+// 差分だけを送れるので、検証機 の実測では 0.6Mbps で JPEG より高い画質になった
 // （docs/decisions.md 2026-10-31）。Moonlight（Sunshine）と同じく、GPU の
 // エンコーダを低遅延の設定（B フレーム無し・先読み無し）で使う。
 //
@@ -44,7 +44,7 @@ function encoderArgs(name: EncoderName): string[] {
  *
  * **リンクは自分で読んで、行き先を使う。** WinGet が置く `Links\ffmpeg.exe` は
  * シンボリックリンクで、Windows はこれをたどること自体を断る（「信頼されない
- * マウントポイント」。`stat` も起動も失敗する。tofu で確認）。リンクの中身は読めるので、
+ * マウントポイント」。`stat` も起動も失敗する。検証機 で確認）。リンクの中身は読めるので、
  * 行き先の実体を直接使う
  */
 function resolveExecutable(p: string): string | null {
@@ -67,7 +67,7 @@ function findFfmpeg(): string | null {
   const names = process.platform === "win32" ? ["ffmpeg.exe"] : ["ffmpeg"];
   const dirs = (process.env.PATH ?? "").split(path.delimiter);
   // **backend の PATH は起動した時点のもの。** WinGet で入れた ffmpeg の置き場は、
-  // 入れる前から動いている（タスクから起動した）backend の PATH には入っていなかった（tofu）
+  // 入れる前から動いている（タスクから起動した）backend の PATH には入っていなかった（検証機）
   if (process.platform === "win32" && process.env.LOCALAPPDATA) {
     dirs.push(path.join(process.env.LOCALAPPDATA, "Microsoft", "WinGet", "Links"));
   }
@@ -202,7 +202,7 @@ export class H264Encoder {
   private dropFirst = false;
   /**
    * 温め終わった（黒い1枚が出てきた＝ffmpeg とハードウェアのエンコーダが起き上がった）。温めないなら最初から true。
-   * ★作ってから最初の1枚が出るまで 220〜300ms かかり（tofu の NVENC。ffmpeg の起動と NVENC の初期化）、
+   * ★作ってから最初の1枚が出るまで 220〜300ms かかり（検証機 の NVENC。ffmpeg の起動と NVENC の初期化）、
    *   配信を開いたとき・大きさを変えたときの待ちのほとんどだった（2026-11-19）
    */
   ready: Promise<void>;
@@ -375,7 +375,7 @@ export class JpegH264Encoder {
    * ffmpeg の入口に溜まる枚数（入れたのに出てこない枚数。ffmpeg 8.1 で 2）。足りなければ下の待って足す方が補う。
    * ★出てきた枚数から覚えさせると、ffmpeg が起き上がる間の遅さで膨らんだまま戻らず、1枚に 7 件出た。
    * ★出てくるまで 25ms ずつ待ってから同じ絵を足していたので、1枚ごとに 25〜50ms 待ち、出る間隔が
-   *   0ms と 100ms に割れた（tofu の 1280×800 のスクロールで、100ms を越える途切れが 8 秒に 25 回。
+   *   0ms と 100ms に割れた（検証機 の 1280×800 のスクロールで、100ms を越える途切れが 8 秒に 25 回。
    *   2026-11-19）。溜まる枚数だけ、同じ絵を待たずに続けて入れる
    */
   private readonly depth = 2;

@@ -103,7 +103,7 @@ public static partial class UnibridgeTools
     /// 値を Modular Avatar が上書きしているものの一覧（ビルドと NDMF のプレビューで、シーンの値の代わりに使われる）。
     /// 鍵は「アバターからの道筋|プロパティ」（blendShape.名前 か m_IsActive）。
     /// ★素体のシェイプキーを書いても、衣装の Shape Changer が同じシェイプキーを決めていれば見た目は変わらない。
-    ///   Claude は「書いたのに変わらない」を古い絵のせいと取り違えていた（2026-11-13、tofu の salt-avatar）。
+    ///   Claude は「書いたのに変わらない」を古い絵のせいと取り違えていた（2026-11-13、検証用アバタープロジェクト）。
     ///   読むのは Shape Changer（シェイプキー）と Object Toggle（表示）。型は名前で探す
     ///   （MA を参照しない。入っていないプロジェクトでもコンパイルが通る）
     /// </summary>

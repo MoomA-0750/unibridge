@@ -104,11 +104,11 @@ Unityのロックファイルで次の起動が失敗する。
 レスポンスが存在せず、Unityのログを見るしかないため
 （`dev/done/phase2-unity-error-surfacing/`の仕組みがここで効く）。
 
-## 環境（gco / Fedora Linux 44）
+## 環境（linux-host / Fedora Linux 44）
 
 - Redis: podmanコンテナ `unibridge-redis`（dockerは無い。`pnpm docker:up`は動かない）
 - backend `pnpm dev:backend`（:3001） / frontend `pnpm dev:frontend`（:3000）
-- 検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`
+- 検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`
 - Unity: `~/Unity/Hub/Editor/2022.3.22f1/Editor/Unity`（xvfb-run経由・`-force-vulkan`）
 - Unityライセンスは未アクティベート。`No ULF license found`はログに出るが正常
 - `pkill -f`のパターンが自分のコマンドライン自体にマッチしないか毎回確認する

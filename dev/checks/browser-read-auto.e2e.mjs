@@ -1,7 +1,7 @@
 // 読むモードは自動で取り直す（入・切の選択は無い）: ページの中の変化（1 秒ごとに数が増える）を取り直して出す。
 // 上の帯は一列（広い画面・狭い画面とも折り返さず、はみ出さない）。「⋮」に文字の大きさ・取り直し・映像との切り替えがある。
 // 文字の大きさは 1 行（「−」「今 n%」「＋」が横に並ぶ）で、メニューの項目はどれもアイコン付き。画面からはみ出さない。
-//   node dev/tofu/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
+//   node dev/fixtures/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
 //   node dev/checks/browser-read-auto.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
 //   SHOT=<フォルダ> を付けると、幅ごとの上の帯とメニューを撮る
 import { createRequire } from "module";

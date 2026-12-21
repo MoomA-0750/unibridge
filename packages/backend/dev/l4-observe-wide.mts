@@ -24,8 +24,10 @@ const log: string[] = [];
 function W(s: string) { console.log(s); log.push(s); }
 
 const { config } = await import("../src/config.js");
-const { setCurrentProject } = await import("../src/projects/manager.js");
-setCurrentProject("plum-avatar-testproj");
+const { setCurrentProject, getCurrentProject } = await import("../src/projects/manager.js");
+const testProject = process.env.UNIBRIDGE_TEST_PROJECT;
+if (!testProject) throw new Error("Set UNIBRIDGE_TEST_PROJECT to a disposable test project ID");
+setCurrentProject(testProject);
 
 const { jobsRouter } = await import("../src/routes/jobs.js");
 const { toolAdaptersRouter } = await import("../src/routes/tool-adapters.js");
@@ -187,7 +189,7 @@ try {
   W("");
   W("==== 5. 現物が残っていないか ====");
   {
-    const proj = "/Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj";
+    const proj = getCurrentProject()!.path;
     for (const rel of ["Assets/Scene/zz-probe-l4-nested.anim",
                        "ProjectSettings/zz-probe-l4-outside.txt"]) {
       W(`  ${rel}: ${fs.existsSync(path.join(proj, rel)) ? "★残っている" : "無し"}`);

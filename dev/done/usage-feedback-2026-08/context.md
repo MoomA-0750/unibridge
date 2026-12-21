@@ -1,6 +1,6 @@
 # Context — 使用メモ（2026-08-10）からの指摘（着手前に分かっていること）
 
-対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-12
+対象リポジトリ: unibridge / 作業機: linux-host / 起票 2026-08-12
 一次情報源: Vault `Human/Projects/Unibridge.md`
 元メモ: Vault `Inbox/Unibridge-使用メモ.md`（ユーザーが実際に使って書いたもの）
 
@@ -76,7 +76,7 @@
   切り替え時点で落とす方が言っていることに近い
 
 ### D2に関係するもの
-現在 `PROJECTS_ROOT`（gcoでは `~/Documents/git-cloned`）直下に4つある:
+現在 `PROJECTS_ROOT`（linux-hostでは `~/Documents/git-cloned`）直下に4つある:
 
 | 実体 | 中身 | 決めているところ |
 |---|---|---|

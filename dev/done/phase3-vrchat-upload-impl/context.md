@@ -4,8 +4,8 @@ Phase 3「仕上げ」最後の項目の**実装**。調査は完了済み（`de
 **同じことを調べ直さない。** 一次情報源は Vault `Human/Projects/Unibridge.md` の
 「Phase 3: 仕上げ」→「VRChatアバターアップロード連携の調査、完了」の節。
 
-- 実施環境: gco（Fedora Linux 44、hostname `general-console`）
-- 検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`
+- 実施環境: linux-host（Fedora Linux 44、hostname `linux-host`）
+- 検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`
 - Unity: `~/Unity/Hub/Editor/2022.3.22f1/Editor/Unity`
 - SDK: `com.vrchat.base` 3.10.4 / `com.vrchat.avatars` 3.10.4（`Packages/`にソース同梱）
 
@@ -53,7 +53,7 @@ Phase 3「仕上げ」最後の項目の**実装**。調査は完了済み（`de
 ## 有利な材料
 
 - 認証はunibridgeが何も持たなくてよい（`ApiCredentials.Load()` →
-  `APIUser.InitialFetchCurrentUser()` で復元。2FA再要求なし。gcoはログイン済み）
+  `APIUser.InitialFetchCurrentUser()` で復元。2FA再要求なし。linux-hostはログイン済み）
 - サムネイルは既存のプレビュー撮影のPNG（1280×720）がそのまま通る
 - 進捗は `(status, percentage)` で細かく飛ぶ。`Debug.Log` → 既存のSSE経路
 - ジョブキュー（BullMQ、concurrency=1）・SSE・進捗表示は既存のものを流用

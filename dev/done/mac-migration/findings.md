@@ -1,4 +1,4 @@
-# Findings（gco（Linux）から M1 Mac への移行と、macOSでの実機検証）
+# Findings（linux-host（Linux）から M1 Mac への移行と、macOSでの実機検証）
 
 ## 2026-08-13
 
@@ -74,11 +74,11 @@ unibridgeはRedisをジョブキュー（BullMQ）にしか使わないのでモ
 移行メモでは「これだけは実際に上げてみないと分からない。他の作業より先に」と
 書いていた項目。**結論: 通る。**
 
-`plum-avatar-testproj` の `Plum` を Win64 向けに新規アップロードして成功した。
+`sample-avatar-testproj` の `Plum` を Win64 向けに新規アップロードして成功した。
 
 | | |
 |---|---|
-| アバター | `avtr_1ec59523-b1ea-42ca-9d0a-fd35c0d80f68`（private） |
+| アバター | `avtr_00000000-0000-4000-8000-000000000000`（private） |
 | バンドル | 8,736,088 bytes |
 | 採番 | 1.1秒 |
 | ビルド | 57.9秒 |
@@ -155,7 +155,7 @@ curl -X POST localhost:3001/api/projects/current/close
 
 7章で「試していない」と残していた最後の項目。**結論: 通る。**
 
-`plum-avatar-testproj` の `Plum`（`avtr_1ec59523…`、使い捨て）を Android 向けに
+`sample-avatar-testproj` の `Plum`（`avtr_1ec59523…`、使い捨て）を Android 向けに
 上書きして成功した。Quest対応マテリアルは2026-08-02のLinux検証で作ったものが
 そのまま使えた（`dev/done/quest-android/findings.md` 5章の対応表で貼り直す）。
 

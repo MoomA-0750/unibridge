@@ -16,7 +16,7 @@ process.env.UNIBRIDGE_TOOL_DATA_DIR = tmpToolData;
 
 // カタログを**片方だけ**置いた場所を見せる（menu-items.json は置かない）
 const tmpShots = fs.mkdtempSync(path.join(os.tmpdir(), "l4-shots-"));
-const realShots = "/Users/mooma-0750/.local/share/unibridge/screenshots";
+const realShots = process.env.SCREENSHOT_DIR ?? path.join(os.homedir(), ".local", "share", "unibridge", "screenshots");
 fs.copyFileSync(
   path.join(realShots, "component-types.json"),
   path.join(tmpShots, "component-types.json")

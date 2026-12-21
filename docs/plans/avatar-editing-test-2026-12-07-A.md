@@ -1,4 +1,4 @@
-# 通しテスト A（改変 1〜9、salt-avatar-eval）2026-12-07 途中で区切り
+# 通しテスト A（改変 1〜9、sample-avatar-eval）2026-12-07 途中で区切り
 
 実施は台本 1〜4 まで。5〜9 は未実施。画面は localhost:3107、日本語、1500x950。en では見ていない。screen-auditor は使っていない（自分の目で確認）。
 重さ: S=データを失う・嘘の表示、A=操作できない、B=状態が出ない・分かりにくい、C=見た目の崩れ。
@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|---|
 | 1 | S | Files のリスト表示（その場の展開） | _ubtest を一度開いてから画像をもう1枚アップロード → Assets に戻り、リストの > で _ubtest を展開 | 中身が古いまま（ubA_blue.png が出ない。中に入ると2件ある） | 今の中身 | A-t1.png, A-t2.png | FileBrowser.tsx:325-362, 415 の treeChildren は展開時（未読のとき）と移動時しか読まず、アップロード・名前変更・削除のあと load(currentPath) しかしない |
 | 2 | A（S の恐れ） | Files の「アップロード」 | PNG を1枚アップロード | 常駐の Unity が終了して起動し直し（34〜72秒操作不可）。事前の知らせなし | Unity を止めず取り込む（SPEC.md:426 の Assets の見張りがある） | A-s1s.png | backend/src/routes/files.ts:387 が stopUnityDaemon（保存しない版）。コード上は未保存のシーンを捨てる。実際に失う所は未確認（今回の編集は自動保存されていた）。ただし開始時の「Salt_Chibi*」は最初の再起動後に消えた。SPEC.md:80 は意図として書いている |
-| 3 | B | Files のサムネイル・Space のプレビュー | 画像を足して少し待つ／選んで Space | 行の絵が壊れた画像アイコン、プレビューが空の灰色の枠 | 画像が出る | A-d5.png, A-f5.png | /api/files/previews/<guid>.png は img から開くのでプロジェクトのヘッダが無く 404（?project=salt-avatar-eval を付けると 200）。backend files.ts:430,450,512 の URL に project を付けていない |
+| 3 | B | Files のサムネイル・Space のプレビュー | 画像を足して少し待つ／選んで Space | 行の絵が壊れた画像アイコン、プレビューが空の灰色の枠 | 画像が出る | A-d5.png, A-f5.png | /api/files/previews/<guid>.png は img から開くのでプロジェクトのヘッダが無く 404（?project=sample-avatar-eval を付けると 200）。backend files.ts:430,450,512 の URL に project を付けていない |
 | 4 | A | Scene へ Prefab の D&D | Files の .prefab を Scene に落とす | 何も起きない（受け付けない表示も出ない） | シーンに配置（Hierarchy へは入る） | A-p5.png, A-p7.png | Scene に落とし先が無い（data-asset-drop があるのは Hierarchy・Files・NativeWindowView だけ） |
 | 5 | B | ☰ メニューの子メニュー | ☰ → GameObject にマウスを乗せる（開く）→ そのまま押す | 子メニューが閉じる | 開いたまま | A-h6.png | MenuBar.tsx:127-139（mouseenter で開き、click で反転） |
 | 6 | B | Hierarchy の矢印キー | 行を押す → ↓ → Delete | フォーカスの枠だけ動き、選択と Inspector は元のまま。Delete は枠の無い元の物が対象 | Unity と同じく選択が動く | A-h6m.png, A-h28.png | 未調査 |
@@ -46,13 +46,13 @@
 | 本人の指摘 9（FaceEmo の操作） | 未実施 |
 | 本人の指摘 10（Target Avatar へ D&D） | 未実施 |
 
-## 残した変更（salt-avatar-eval、控えあり）
+## 残した変更（sample-avatar-eval、控えあり）
 
 - Assets/_ubtest/ に ubA_blue.png・ubA_check.png・ubA_third.png（Unity が作った .meta を含む）。テスト画像.png は削除（OS のゴミ箱）
 - シーン Salt_Chibi（操作のたびに保存されている）:
-  - Chibi_SaltN_Kisekae の下に pearl_drop_snow（Prefab）を追加
+  - Avatar の下に pearl_drop_snow（Prefab）を追加
   - Hair を有効にした（元は無効）
-  - 空の物: /ubA_P、/ubA_P (1)、/ubA_A、Chibi_SaltN_Kisekae/pearl_drop_snow/ubA_B
+  - 空の物: /ubA_P、/ubA_P (1)、/ubA_A、Avatar/pearl_drop_snow/ubA_B
 - アップロードにより Unity が3回起動し直した
 - 画面のレイアウトは初期レイアウトに戻した
 - アップロード（VRChat）・パッケージ・git の操作はしていない。リポジトリのファイルは変えていない

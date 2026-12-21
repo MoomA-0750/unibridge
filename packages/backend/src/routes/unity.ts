@@ -248,7 +248,7 @@ unityRouter.get("/gui-writes", async (c) => {
 // GET /api/unity/log?name=..&tail=200&grep=.. … 1つのログの末尾（grep は正規表現、大小を区別しない）
 //
 // ★Claude が Unity の起動の失敗・アップロードの失敗を調べるのに、Bash で
-//   %LOCALAPPDATA%\Temp\unibridge\… の置き場を探し回っていた（2026-11-14、tofu）。置き場を知らなくても
+//   %LOCALAPPDATA%\Temp\unibridge\… の置き場を探し回っていた（2026-11-14、検証機）。置き場を知らなくても
 //   読めるようにする。読めるのは今のプロジェクトの Unity の結果の置き場と、その upload の中の .log だけ
 // ---------------------------------------------------------------------------
 

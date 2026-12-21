@@ -1,13 +1,13 @@
 /**
  * `git init` で作る `.gitignore` の雛形（Q21）。
  *
- * **推測で書いたものではない。** 実機の `plum-avatar` / `plum-avatar-testproj`
+ * **推測で書いたものではない。** 実機の `検証用アバタープロジェクト` / `検証用プロジェクトの複製`
  * （どちらもVCCが作ったVRChatアバタープロジェクト）に入っている `.gitignore` が
  * 完全に同一で、これがこのワークフローで実際に使われているものだった。
  * それをそのまま雛形にしている。
  *
  * 足したのは末尾の `mono_crash.*` と `/*.zip`。`/*.zip` は Files から上げて取り込んだ
- * 衣装などの配布物（unitypackage は元から除外されている）。実機の `plum-avatar-testproj` の
+ * 衣装などの配布物（unitypackage は元から除外されている）。実機の `検証用プロジェクトの複製` の
  * 直下に `mono_crash.mem.302881.1.blob` が落ちていて、雛形では拾えていなかった。
  */
 export const UNITY_GITIGNORE = `._*

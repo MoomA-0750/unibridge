@@ -2,34 +2,32 @@
 
 > 作業ログ・環境の確定情報・静的レビュー所見は `findings.md` を参照。
 >
-> **注記（2026-07-27、Phase 0完了後）**: 旧`boxport`由来の名前をすべて`unibridge`にリネームした。
-> `BoxportTools.cs`→`UnibridgeTools.cs`（クラス名も同様）、`BOXPORT_SCREENSHOT_DIR`→`UNIBRIDGE_SCREENSHOT_DIR`、
-> `BOXPORT_SCENE_PATH`→`UNIBRIDGE_SCENE_PATH`、状態ファイル`.boxport-*`→`.unibridge-*`。
+> **注記（2026-07-27、Phase 0完了後）**: 現在のクラス名・環境変数名・状態ファイル名で表記している。
 > 本ドキュメントおよび`findings.md`の検証記録は**当時の名前のまま**残してあるので読み替えること。
 
 > **【2026-08-14 追記】この章に残っている `[ ]` 4件は、やり残しではない。**
-> to-fu（Windows）での準備手順で、そのマシンでは最後まで詰めなかったもの。
-> **その後 gco（Linux）へ、さらに M1 Mac へ移っていて、4件とも別の形で解決済み**:
+> windows-host（Windows）での準備手順で、そのマシンでは最後まで詰めなかったもの。
+> **その後 linux-host（Linux）へ、さらに M1 Mac へ移っていて、4件とも別の形で解決済み**:
 > Redisはdockerではなく `brew services`（Macでは `redis.conf` の `loadmodule` を
 > 外す必要があった。`dev/done/mac-migration/findings.md` 3章）、vrc-getは
-> Homebrewで導入済み、検証用プロジェクトは `plum-avatar-testproj` として現存、
-> `.env` も設定済み。**チェックを付けると「to-fuでやった」という嘘になる**ので、
+> Homebrewで導入済み、検証用プロジェクトは `sample-avatar-testproj` として現存、
+> `.env` も設定済み。**チェックを付けると「windows-hostでやった」という嘘になる**ので、
 > 外したまま残してこの注記で説明する。
 
 ## 準備
-- [x] 対象機を選ぶ（gco or to-fu） → **to-fu**
+- [x] 対象機を選ぶ（linux-host or windows-host） → **windows-host**
 - [x] Node.js / pnpm 導入確認 → Node v26.2.0 / pnpm 11.0.8、いずれもOK
 - [ ] Redis起動確認（`pnpm docker:up`） → **Docker未導入。ユーザーがDocker Desktopを導入中（要再起動）**
 - [ ] vrcgetバイナリ導入 → 未導入。`winget install anatawa12.vrc-get`（1.9.2）で入れる
-- [ ] 検証用VRChatアバタープロジェクト（VCC管理下）を用意し、`unity-editor/BoxportTools.cs`を配置
-  → **plum-avatarをコピーして`git init`し直したものを使う**（実アバターリポジトリを汚さないため、2026-07-27ユーザー判断）
+- [ ] 検証用VRChatアバタープロジェクト（VCC管理下）を用意し、`unity-editor/UnibridgeTools.cs`を配置
+  → **sample-avatarをコピーして`git init`し直したものを使う**（実アバターリポジトリを汚さないため、2026-07-27ユーザー判断）
 - [ ] `.env`（`packages/backend/.env.example`参照）を用意し`PROJECTS_ROOT`等を設定
-  → `PROJECTS_ROOT=C:\Users\MoomA\Documents\git-cloned`（ALCOMの`defaultProjectPath`と一致）。確定版の内容は`findings.md`
+  → `PROJECTS_ROOT=C:\Users\example-user\Documents\git-cloned`（ALCOMの`defaultProjectPath`と一致）。確定版の内容は`findings.md`
 - [x] Gitea疎通確認 → **OK**。`http://gitea.home.example:3000` に到達、Gitea v1.26.1（Tailscale経由のサブネットルート）
 
 ## モジュール別動作確認（各項目: 動いた/動かなかった/要改修 と 流用判定を記録）
 
-すべて `phase0-testproj`（plum-avatarのコピー）に対して実機で検証済み。詳細は `findings.md`。
+すべて `phase0-testproj`（sample-avatarのコピー）に対して実機で検証済み。詳細は `findings.md`。
 
 - [x] `projects/*` + `routes/projects.ts` — プロジェクト一覧・切り替え
   - **動いた**。4プロジェクトを正しく検出（`hasGit`/`remoteUrl`/`lastModified` とも正確）、
@@ -72,12 +70,12 @@
     サムネイルコピーまで完走。`-force-vulkan` もRTX 3060で正常動作
   - **実測時間: 初回306.5秒 / 2回目25.1秒**（Library温存で約12倍短縮）
   - `routes/preview.ts` は `/meta`・PNG配信とも問題なし
-  - **ただしプレビューとして実用にならない問題が2つ**（いずれもUnity側 `BoxportTools.cs`）:
+  - **ただしプレビューとして実用にならない問題が2つ**（いずれもUnity側 `UnibridgeTools.cs`）:
     1. カメラのフレーミングが無く、アバターがフレームの約2%しか写らない
     2. シーン自動選択の優先付けが機能していない（`p.Contains("/scene/")` が
        実パス `Assets/Scene/...` に対し大文字小文字不一致で常にfalse）
   - **判定: `unity/process.ts` と `routes/preview.ts` は そのまま流用。
-    `BoxportTools.cs` は改修必須（自動フレーミング追加・シーン明示指定）**
+    `UnibridgeTools.cs` は改修必須（自動フレーミング追加・シーン明示指定）**
 
 - [x] `routes/files.ts` — ファイルブラウザ（アップロード/ダウンロード、大容量ファイル）
   - **動かない（要件を満たしていない）**。実装はディレクトリ一覧・テキスト読み・テキスト上書きの3本のみ

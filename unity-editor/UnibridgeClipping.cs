@@ -11,7 +11,7 @@ using UnityEditor;
 // 体の貫通を、姿勢ごとに数で測る（Claude の check_clipping）。シーンは変えない（当てて測って戻す）。
 //
 // ★着せ替えの貫通を、Claude は撮った絵を見て判断していた。絵の向き・大きさで見落とし、片足だけの
-//   ニーハイを「設定漏れ」と取り違えて、見えている脚まで細らせた（2026-11-13、tofu の salt-avatar）。
+//   ニーハイを「設定漏れ」と取り違えて、見えている脚まで細らせた（2026-11-13、検証用アバタープロジェクト）。
 //   ほかの AI 改変ツール（Unity AI Agent の OutfitFittingTools、OpenForge の重なりの検出、
 //   felixchaos のスキルの「歩きのアニメで見る」）に倣い、姿勢を当てて数で測る。
 //
@@ -40,7 +40,7 @@ public static partial class UnibridgeTools
     /// 抜けるのは、覗き込んだときだけ見える所なので数えない。
     /// ★前は 14 方向のうち 4 方向だった。パーカーの UpperArm_OFF が肩出しの開いた所で肩の上を平たく潰していた（絵では首の左右が
     ///   黒く抜けた）のを、14 方向では斜め上の前の 1 方向からしか抜けず 0 と数えていた。64 方向で測ると、肩は左右 66 頂点が
-    ///   2〜7 方向から見え、覗き込み（襟ぐりの胸 92・腰 79・背 12 頂点）はどれも 1 方向だった（2026-11-20、salt-avatar の写し）
+    ///   2〜7 方向から見え、覗き込み（襟ぐりの胸 92・腰 79・背 12 頂点）はどれも 1 方向だった（2026-11-20、検証用アバタープロジェクト の写し）
     /// </summary>
     private const int SeenFromDirections = 3;
 
@@ -552,7 +552,7 @@ public static partial class UnibridgeTools
 
     /// <summary>
     /// 頭（と首）の骨にほとんど付いているメッシュか（髪・髪飾り・帽子）。★衣装の Merge Armature の中でも、
-    /// アバター自身の Modular Avatar の髪（Bangs・Side など）が衣装に数えられた（2026-11-13、salt-avatar）
+    /// アバター自身の Modular Avatar の髪（Bangs・Side など）が衣装に数えられた（2026-11-13、検証用アバタープロジェクト）
     /// </summary>
     private static bool MostlyOnHead(SkinnedMeshRenderer smr, Transform head, Transform neck, Dictionary<Transform, Transform> mergedTo)
     {

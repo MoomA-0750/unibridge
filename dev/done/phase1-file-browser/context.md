@@ -43,7 +43,7 @@ Phase 1タスク2: ファイルブラウザ（backend作り直し＋UI）。
 
 - backend: `pnpm dev:backend`（http://localhost:3001）
 - frontend: `pnpm --filter frontend exec next dev --hostname 0.0.0.0`（http://localhost:3000）
-- 検証用プロジェクト: `C:\Users\MoomA\Documents\git-cloned\phase0-testproj`
+- 検証用プロジェクト: `C:\Users\example-user\Documents\git-cloned\phase0-testproj`
 - Bashツールのインライン引数で非ASCIIが壊れる。JSONペイロードはファイル経由で送ること
 - Claude in Chrome拡張は接続済み（要`tabs_context_mcp`で確認）。実ブラウザでの動作確認を必ず行うこと
   （タスク1でdockviewの表示バグを実ブラウザ確認で発見した実績あり）

@@ -4,7 +4,7 @@
 // ★Unity は起動の途中で Android の拡張が「ADB の機器を探す」（adb start-server / devices）を同期で
 //   走らせる。adb の待ち受け（5037 番）が固まっていると、ここで返ってこず、Unity は CPU 0 のまま
 //   止まる。ログは「Native extension for Android target not found」で止まり、次の
-//   「Android Extension - Scanning For ADB Devices」が出ない（2026-11-14、tofu。04:07 に立った adb が
+//   「Android Extension - Scanning For ADB Devices」が出ない（2026-11-14、検証機。04:07 に立った adb が
 //   固まり、以後の常駐 Unity は5分ごとに起動し直しては同じ所で止まった。adb start-server が 20 個
 //   積み上がっていた）。Android のビルド対象を持たないプロジェクトでも同じ所を通る。
 //

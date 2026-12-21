@@ -2,15 +2,15 @@
 
 ## 背景
 
-前身リポジトリ`boxport`（2026-05頃にvibe codingで書かれ、一度も実機で動作確認されないまま約2ヶ月放置）から、backendコード一式と設計ドキュメント（`unity-remote-webui.md`, `unity-editor/BoxportTools.cs`）だけをこの`unibridge`にコピーして持ち込んだ（2026-07-23、リポジトリを作り直す方針に変更したため）。`boxport`自体はGitHub上でArchive化して参照用に残してある。
+Phase 0 では初期のバックエンド一式と設計ドキュメント、Unity 側スクリプトを検証する。
 
-要件・意思決定の全体像はVault側 `Human/Projects/Unibridge.md`（旧`Boxport.md`からリネーム済み）が一次情報源。このplan.mdはそこから逆算した最初の1タスク分。
+要件・意思決定の全体像はVault側 `Human/Projects/Unibridge.md`が一次情報源。このplan.mdはそこから逆算した最初の1タスク分。
 
 frontend（SvelteKit）は持ち込んでいない。Next.jsで新規に作り直すことが確定済みのため。
 
 ## スコープ
 
-対象: `packages/backend` 配下の以下のモジュール。**Phase 0はto-fu（Windows）から着手する**（2026-07-24決定、普段のVRChatアバター改変で実際にUnity/VCCを使っている本命機のため環境構築コストが低い）。gcoでのLinux側検証は本タスクが一段落してから行う（両OS対応は最終目標だが、Phase 0はまず1台で「動くか」を確認するのが目的）。
+対象: `packages/backend` 配下の以下のモジュール。**Phase 0はwindows-host（Windows）から着手する**（2026-07-24決定、普段のVRChatアバター改変で実際にUnity/VCCを使っている本命機のため環境構築コストが低い）。linux-hostでのLinux側検証は本タスクが一段落してから行う（両OS対応は最終目標だが、Phase 0はまず1台で「動くか」を確認するのが目的）。
 
 - `projects/manager.ts`, `projects/meta.ts`, `projects/watcher.ts` — プロジェクト一覧・切り替え
 - `vpm/vrcget.ts`, `vpm/manifest.ts`, `vpm/registry.ts` — vrcget経由のVPMパッケージ操作
@@ -27,11 +27,11 @@ frontend（SvelteKit）は持ち込んでいない。Next.jsで新規に作り�
 
 ## 進め方
 
-1. 対象機（gco or to-fu）にNode.js/pnpm、Redis（docker compose）、vrcgetバイナリ、テスト用のVRChatアバタープロジェクト（既存のVCC管理下のプロジェクトでよい）を用意する
-2. `pnpm install`（この時点でlockfileが新規生成される。旧`boxport`のlockfileはfrontend分を含んでいたため持ち込んでいない） → `pnpm docker:up` → `pnpm --filter backend dev` でbackendを起動する
+1. 対象機（linux-host or windows-host）にNode.js/pnpm、Redis（docker compose）、vrcgetバイナリ、テスト用のVRChatアバタープロジェクト（既存のVCC管理下のプロジェクトでよい）を用意する
+2. `pnpm install`（この時点で lockfile が新規生成される） → `pnpm docker:up` → `pnpm --filter backend dev` でbackendを起動する
 3. 各モジュールに対応するAPIルートを実際に叩き、動く/動かない/要改修を確認する（curlや簡単なHTTPクライアントで十分、frontendはまだ無い）
 4. モジュールごとに「そのまま流用」「改修して流用」「破棄して作り直し」を判定し、理由を`tasks.md`に記録する
-5. Gitea連携は実家TrueNAS上のGiteaへの疎通が前提。to-fuはTailscale導入済みなので実家Giteaに届くはず（未検証、実際に疎通確認する）
+5. Gitea連携は実家TrueNAS上のGiteaへの疎通が前提。windows-hostはTailscale導入済みなので実家Giteaに届くはず（未検証、実際に疎通確認する）
 
 ## 完了条件
 

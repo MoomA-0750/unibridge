@@ -4,7 +4,7 @@ import { reportLog } from "../logs/bus.js";
 // Windows のタイマーの細かさを 1ms にする。
 //
 // ★Windows の既定のタイマーは 15.6ms 刻みで、Node の setTimeout(5) は 15.6ms 後に起きる
-//   （tofu で実測、2026-11-13）。Scene の配信は 16.67ms（60Hz）の刻みで1枚ずつ頼むので、
+//   （検証機 で実測、2026-11-13）。Scene の配信は 16.67ms（60Hz）の刻みで1枚ずつ頼むので、
 //   刻みが 13〜30ms にばらつき、画面の描く間隔もばらついた。Windows 10 2004 からタイマーの細かさは
 //   プロセスごとなので、backend のプロセスの中で winmm の timeBeginPeriod(1) を呼ぶ。
 //   呼べなければ（koffi が無い・Windows でない）何もしない

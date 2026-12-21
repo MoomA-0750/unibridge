@@ -1,6 +1,6 @@
 # Findings — S6 レイアウト保存（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `context.md` 3章、進め方は `plan.md`。
 
 ---

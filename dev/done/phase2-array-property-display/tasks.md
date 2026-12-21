@@ -24,7 +24,7 @@
 - [x] `tsc --noEmit`（backend）→ エラー0
       ※このタスクでのTypeScript変更は無し（C#のみ）。frontendも変更不要だった
 
-## 検証（gco実機・実アバター）
+## 検証（linux-host実機・実アバター）
 
 - [x] `Plum.prefab`の`Body`で`m_Materials`が名前で表示されること
       → `Plum_Face` / `Plum_Face_Effect`

@@ -72,7 +72,7 @@ async function keepImage(base64, mimeType = "image/jpeg", shot = null) {
  */
 /**
  * 上げずにビルドして、VRChat の検査と大きさの上限（10 MB・展開後 40 MB）を通るか確かめる。
- * ★Android しか作っていなかったので、iOS が上限を越えることは上げる段で初めて分かった（2026-11-19、salt-avatar で
+ * ★Android しか作っていなかったので、iOS が上限を越えることは上げる段で初めて分かった（2026-11-19、検証用アバタープロジェクト で
  *   Android 8.7 MB・iOS 15.6 MB）。頼まれたプラットフォームを1つずつ作って測る。作った中身は上書きのアップロードで
  *   使い回される（同じ中身なら作り直さない）
  */
@@ -507,7 +507,7 @@ async function loadInspector(node, scenePath) {
 
 // ★最初から説明を読ませる道具（ほかは Claude Code の ToolSearch で要るときに読む）。全部を最初から読ませていた
 //   （ENABLE_TOOL_SEARCH=false）ので、会話の始めの文脈が約 69k トークンあり、呼び出しのたびに読み直していた。
-//   tofu の会話の記録（2026-11-20、67 本）で多くの会話が使った物を選んだ
+//   検証機 の会話の記録（2026-11-20、67 本）で多くの会話が使った物を選んだ
 const ALWAYS_LOAD = new Set([
   "get_status", "list_scenes", "get_hierarchy", "get_inspector", "read_values", "scene_screenshot",
   "set_property", "set_values", "edit_gameobjects", "add_component", "delete_gameobject", "save_scene",
@@ -1566,7 +1566,7 @@ const tools = [
       },
     },
     // ★既定は 768×432（約 440 トークン）。960×540（約 690 トークン）で、1 日続けた会話は絵 245 枚が文脈に積もっていた
-    //   （2026-11-20、tofu の salt-avatar）。細かく見たいときは寄せる（framing・zoom）か大きさを上げる
+    //   （2026-11-20、検証用アバタープロジェクト）。細かく見たいときは寄せる（framing・zoom）か大きさを上げる
     run: async ({ scenePath, focus, framing, yaw, pitch, zoom, pose, width = 768, height = 432 }) => {
       const sp = await currentScenePath(scenePath);
       const size = {
@@ -1746,7 +1746,7 @@ const tools = [
       type: "object",
       properties: {
         ...scenePathProp,
-        target: { type: "string", description: "Path of the worn item (e.g. Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails)." },
+        target: { type: "string", description: "Path of the worn item (e.g. Avatar/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails)." },
         avatar: { type: "string", description: "Avatar path. Omit when the target is under the avatar." },
         headPaths: { type: "array", items: { type: "string" }, description: "Head/face mesh paths under the avatar (default: meshes named body/face/head)." },
         saveAs: { type: "string", description: "Keep this measurement as a reference under this name (e.g. salt-milktea)." },

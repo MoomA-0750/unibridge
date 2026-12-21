@@ -22,7 +22,7 @@ APIから得られるのは:
   System.ArgumentException: Path: Assets/.../Plum_kaihen.prefab, does not exist
 ```
 
-Prefab Variant検証中に実際にこれで詰まり、原因を知るためにgcoの
+Prefab Variant検証中に実際にこれで詰まり、原因を知るためにlinux-hostの
 `unity.log`を直接開く必要があった。**ブラウザからリモート操作する**という
 本製品の目的からすると本末転倒な状態。
 

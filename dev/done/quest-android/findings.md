@@ -2,7 +2,7 @@
 
 ## 2026-08-02
 
-検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj` /
+検証環境: linux-host / `~/Documents/git-cloned/sample-avatar-testproj` /
 シーン `Assets/Scene/base 1.unity` の `Plum`（VRCAvatarDescriptor付き）
 
 着手時の決定（D1〜D7）は `plan.md` の1章。ユーザーが選んだのは
@@ -245,7 +245,7 @@ Unityが孤児として残った。**実行中のジョブがあるときにback
 
 ## 実アップロードの記録
 
-**対象は終始 `avtr_643d6282-4bbd-424f-83f4-2fcf9b7f4fca`（使い捨て）1体のみ。
+**対象は終始 `avtr_00000000-0000-4000-8000-000000000000`（使い捨て）1体のみ。
 実アバター `Plum Base` には一切触れていない。検証後に削除した。**
 
 | # | 内容 | PC (Win64) | Quest (Android) |

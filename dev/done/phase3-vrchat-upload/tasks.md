@@ -44,7 +44,7 @@ if (firstTimeCreation) {
 
 | 対象 | blueprintId |
 |---|---|
-| `Assets/Scene/base.unity` の `Plum` | `avtr_bb2ca3b9-eb6f-4a5d-9a2c-ea63da9d64a6` ← **実アバター。触らない** |
+| `Assets/Scene/base.unity` の `Plum` | `avtr_00000000-0000-4000-8000-000000000000` ← **実アバター。触らない** |
 | `Plum_kaihen.prefab` を空シーンに実体化 | `<EMPTY>` ← **これを使う** |
 
 → **段取り確定**: 検証は `Plum_kaihen.prefab` を新しい空シーンに実体化したものだけを対象にする。
@@ -154,9 +154,9 @@ event: BuildProgress Building the Asset Bundle
 event: BuildProgress Bundle Built
 event: BuildProgress Processing Bundle
 event: BuildProgress Build Complete
-event: BuildSuccess /tmp/DefaultCompany/plum-avatar/ee3c8501-....vrca
+event: BuildSuccess /tmp/DefaultCompany/sample-avatar/ee3c8501-....vrca
 event: BuildState Success
-Build OK in 32.7s, bundlePath=/tmp/DefaultCompany/plum-avatar/ee3c8501-....vrca
+Build OK in 32.7s, bundlePath=/tmp/DefaultCompany/sample-avatar/ee3c8501-....vrca
 bundle size=8111848 bytes
 ```
 

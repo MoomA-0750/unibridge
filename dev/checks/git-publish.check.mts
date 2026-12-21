@@ -104,8 +104,8 @@ assert.ok(Math.abs(wp.overall! - (0.25 + 0.75 * 0.45)) < 1e-9, "転送の段階�
 assert.equal(parseProgress("Writing objects: 100% (2000/2000), 1.9 GiB | 20 MiB/s, done.")!.overall, 1);
 assert.equal(parseProgress("To http://x"), null);
 assert.equal(redact(`Authorization: Basic abcd== https://u:${TOKEN}@h/x ${TOKEN}`, [TOKEN]).includes(TOKEN), false);
-assert.ok(isValidRepoName("salt-avatar") && !isValidRepoName("-x") && !isValidRepoName("a b") && !isValidRepoName("x.git"));
-assert.equal(suggestRepoName("salt avatar (copy)"), "salt-avatar-copy");
+assert.ok(isValidRepoName("sample-avatar") && !isValidRepoName("-x") && !isValidRepoName("a b") && !isValidRepoName("x.git"));
+assert.equal(suggestRepoName("sample avatar (copy)"), "sample-avatar-copy");
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("ok git-publish");

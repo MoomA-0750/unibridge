@@ -20,7 +20,9 @@ const page = pages.find((p) => p.url().startsWith("http://localhost:3000")) ?? p
 page.on("pageerror", (e) => console.log("  [pageerror]", String(e)));
 
 await page.setCookie({ name: "unibridge-locale", value: "ja", domain: "localhost", path: "/" });
-await page.goto("http://localhost:3000/project/plum-avatar-testproj", {
+const testProject = process.env.UNIBRIDGE_TEST_PROJECT;
+if (!testProject) throw new Error("Set UNIBRIDGE_TEST_PROJECT to a disposable test project ID");
+await page.goto(`http://localhost:3000/project/${encodeURIComponent(testProject)}`, {
   waitUntil: "networkidle2",
   timeout: 60000,
 });

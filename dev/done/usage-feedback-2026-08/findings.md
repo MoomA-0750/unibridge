@@ -2,8 +2,8 @@
 
 ## 2026-08-12
 
-検証環境: gco / backend `:3001`（`pnpm dev:backend`）/ Redis は `docker compose`。
-検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`（および素の `gco-testproj`）。
+検証環境: linux-host / backend `:3001`（`pnpm dev:backend`）/ Redis は `docker compose`。
+検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`（および素の `gco-testproj`）。
 
 ---
 
@@ -15,7 +15,7 @@
 原因は `POST /api/vpm/registries/update-cache` の `done` イベントが
 `{"method":"vrc-get"}` しか返しておらず、**`success` が入っていなかった**こと。
 `VpmPanel.tsx` は `if (!result.success)` で判定するので、成功しても必ず
-`[失敗] unknown error` と出る。`vrc-get update` 自体は gco で exit 0（実測）。
+`[失敗] unknown error` と出る。`vrc-get update` 自体は linux-host で exit 0（実測）。
 
 直したあと:
 
@@ -29,7 +29,7 @@ HTTPフォールバック側にも `success: fail === 0` を入れた（1件で�
 
 ## 2. 指摘の裏に、もっと大きい嘘があった
 
-`vrc-get outdated --json-format 1 --offline` を gco で直接叩いた結果:
+`vrc-get outdated --json-format 1 --offline` を linux-host で直接叩いた結果:
 
 ```
 e: latest version for package jp.suzuryg.face-emo not found.
@@ -70,7 +70,7 @@ engine vrc-get installed 11 updatable 2 unresolved [7件]
 ユーザーが見たログ:
 
 ```
-Error: Command failed: vrc-get upgrade --project /…/plum-avatar-testproj --yes
+Error: Command failed: vrc-get upgrade --project /…/sample-avatar-testproj --yes
 no matching package not found
 ```
 
@@ -97,7 +97,7 @@ GET /api/git/local/status   → 200 {"isRepo":false,"branch":null,"remotes":[],"
 GET /api/git/local/branches → 200 {"isRepo":false,"branches":[]}
 ```
 
-`plum-avatar-testproj`（`.git` あり）は `{"isRepo":true,"branch":"master",…}` で従来どおり。
+`sample-avatar-testproj`（`.git` あり）は `{"isRepo":true,"branch":"master",…}` で従来どおり。
 画面は「Gitリポジトリではありません」と出し、Pull/Pushを無効にする。
 `git init` と `.gitignore` の生成は未実装（`tasks.md` S7）。
 
@@ -172,7 +172,7 @@ nothing to do
 移動（rename）は使わない。履歴は「戻せる」ことが売りなので、
 移行の途中で落ちて失うと機能そのものが嘘になる。
 
-実機（gco）での結果: 47件の履歴・3件のサムネイル・状態・レジストリがすべて移り、
+実機（linux-host）での結果: 47件の履歴・3件のサムネイル・状態・レジストリがすべて移り、
 旧い場所の4つは消えた。移行後に `GET /api/history` が47件を返し、
 サムネイルは200、レジストリ一覧も3件のままであることを確認した。
 
@@ -674,7 +674,7 @@ faultingThread:
 ```
 Fatal Error! It looks like another Unity instance is running with this project open.
 Multiple Unity instances cannot open the same project.
-Project: /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj
+Project: /Users/example-user/Documents/git-cloned/sample-avatar-testproj
 ```
 
 **同じプロジェクトを2つ目のUnityで開こうとしたときの終わり方が `abort()`。**
@@ -705,7 +705,7 @@ if (!target) return;     // ← 参照が無いとここで終わる
 
 | | |
 |---|---|
-| Unity | pid 93340 が27分間 `plum-avatar-testproj` を掴んで生存 |
+| Unity | pid 93340 が27分間 `sample-avatar-testproj` を掴んで生存 |
 | `unity-daemon.json` | **存在しない** |
 | `GET /api/unity/status` | `{"state":"stopped"}` |
 
@@ -793,7 +793,7 @@ unibridgeがUnityを起こす3か所すべてに入れた: `unity/daemon.ts`（�
 Phase 1から「Unity冷起動（Library無し、初回約5分）でのUI体験は未検証」と
 申し送られ続けていた最後の1件。
 
-**やり方**: ユーザーのプロジェクトは触らず、`plum-avatar-testproj` を
+**やり方**: ユーザーのプロジェクトは触らず、`sample-avatar-testproj` を
 `Library` / `Temp` / `Logs` / `obj` / `.git` を除いて複製し（190MB）、
 それを冷起動させた。CDPでブラウザを駆動して15秒ごとに画面と集約ログを採った。
 

@@ -224,7 +224,7 @@ function SubMenu({ children }: { children: React.ReactNode }) {
  * プロジェクト一覧へ戻る。**画面ごと読み直して移る**（`router.push` にしない）。
  * 編集画面は Scene・Game の配信やログなど長くつながったままの通信を何本も持ち、ブラウザが
  * 同じ相手へ同時につなぐ6本の枠を埋めている。画面の中で移ると、一覧の画面を取りに行く通信が
- * 順番待ちのまま返らず、押しても移らなかった（tofu で確かめた）。読み直せば全部閉じる
+ * 順番待ちのまま返らず、押しても移らなかった（検証機 で確かめた）。読み直せば全部閉じる
  */
 function leaveToProjects() {
   window.location.href = "/";

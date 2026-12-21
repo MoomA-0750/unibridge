@@ -28,7 +28,7 @@ backendに任せるだけ。**「削除の逆操作を実装する」方式は�
 
 - **書き込む操作は全部ジョブを通り、ジョブのデータに対象ファイルが入っている**
   （`scenePath` / `prefabPath`）。何を控えるべきかを推測する必要がない
-- **ファイルが小さい**（`plum-avatar-testproj` 実測、2026-08-06）:
+- **ファイルが小さい**（`sample-avatar-testproj` 実測、2026-08-06）:
 
   | | サイズ |
   |---|---|
@@ -125,10 +125,10 @@ backendに任せるだけ。**「削除の逆操作を実装する」方式は�
 
 ## 8. 検証環境
 
-- gco（Fedora Linux 44、hostname: general-console）
+- linux-host（Fedora Linux 44、hostname: linux-host）
 - Redis: podmanコンテナ `unibridge-redis`（`podman start unibridge-redis`）
 - backend: `pnpm dev:backend`（:3001） frontend: `pnpm dev:frontend`（:3000）
-- 検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`
+- 検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`
 - Unity: `~/Unity/Hub/Editor/2022.3.22f1/Editor/Unity`（Androidモジュール導入済み）
 - **`unity-editor/*.cs` を変えたら検証用プロジェクトの `Assets/Editor/` にコピーすること**
 - 直近の控え: `~/backup-verify/structural-edit-delete-2026-08-06/`

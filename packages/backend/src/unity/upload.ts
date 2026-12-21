@@ -302,8 +302,8 @@ export type PrepareOptions = {
  * 下調べを、元のプロジェクトの常駐の Unity で（起動し直さずに）走らせる。常駐が動いていない・ダイアログで
  * 止まっている・常駐では言い切れない（開いているシーンが違うなど。Unity が daemon_fallback を返す）ときは
  * null（呼ぶ側が今までどおり写しの Unity で下調べする）。
- * ★下調べのたびに写しの Unity を起動していて、それだけで 1〜2 分かかっていた（2026-11-15、tofu の
- *   salt-avatar で 132 秒）。常駐なら数秒で済む
+ * ★下調べのたびに写しの Unity を起動していて、それだけで 1〜2 分かかっていた（2026-11-15、検証機 の
+ *   検証用アバタープロジェクト で 132 秒）。常駐なら数秒で済む
  */
 export async function tryPrepareInDaemon(options: PrepareOptions, onLog: OnLog): Promise<UploadRunOutcome | null> {
   if (!config.upload.prepareInDaemon) return null;
@@ -600,7 +600,7 @@ const DEFINE_GROUP: Record<string, string> = { Android: "Android", iOS: "iPhone"
  * 写しの ProjectSettings で、その送り先の定義に VRChat SDK の定義（Standalone にある VRC_SDK_*）を足す。
  * ★スクリプトの定義は送り先ごとの設定で、Android には VRC_SDK_VRCSDK3 が無かった。ふつうは SDK が
  *   送り先を切り替えるときに足すが、-buildTarget Android で起こすとその前に unibridge の処理が走り、
- *   「VRChat SDK が入っていない」で止まった（2026-11-13、tofu の chiffon-avatar-a の写し）。
+ *   「VRChat SDK が入っていない」で止まった（2026-11-13、検証用アバタープロジェクト の写し）。
  *   写しだけを直す（元のプロジェクトは書き換えない。写しは揃えるたびに元に戻るので毎回足す）
  */
 function ensureSdkDefines(buildTarget: string, onLog: OnLog): void {
@@ -1114,7 +1114,7 @@ export function finishOutcome(
 /**
  * 写しで新しく採番したアバターの Blueprint ID を、元のプロジェクトのシーンに書き戻す。
  * ★アップロードは写し（<id>@upload）で動き、採番した ID は写しのシーンにだけ保存されていた。元のシーンには
- *   ID が無いまま残り、次に上げると「新しいアバターには名前が要る」と言われた（2026-11-19、salt-avatar。
+ *   ID が無いまま残り、次に上げると「新しいアバターには名前が要る」と言われた（2026-11-19、検証用アバタープロジェクト。
  *   本人の言う「ブループリントを見失う」）。元のシーンの PipelineManager に同じ ID を書く（操作履歴に載る）。
  *   元のシーンに別の ID が入っていたら書かない（どれが正しいか分からない）
  */

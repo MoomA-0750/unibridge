@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import url from "node:url";
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -15,7 +16,9 @@ try { ts = require("typescript"); } catch { ts = createRequire(path.join(root, "
 const src = fs.readFileSync(path.join(root, "packages/frontend/lib/dom-morph.ts"), "utf8");
 const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText.replace(/export /g, "");
 let chromium;
-for (const base of [process.env.PLAYWRIGHT_CORE_DIR, "/home/mooma-0750/.npm/_npx/cbf1b8a072280925/node_modules/", path.join(root, "node_modules/")]) {
+const npxCache = path.join(os.homedir(), ".npm", "_npx");
+const cachedModules = fs.existsSync(npxCache) ? fs.readdirSync(npxCache).map((entry) => path.join(npxCache, entry, "node_modules") + path.sep) : [];
+for (const base of [process.env.PLAYWRIGHT_CORE_DIR, path.join(root, "node_modules/"), ...cachedModules]) {
   if (!base) continue;
   try { ({ chromium } = createRequire(base)("playwright-core")); break; } catch { /* 次 */ }
 }

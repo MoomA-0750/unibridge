@@ -3,7 +3,7 @@
 //       操作なしで続くと間が広がる
 //   (2) ブラウザのパネルは 6 枚まで。7 枚目は知らせを出して開かない
 //   (3) 長いポーリング（/api/browser/state?load=…）は、同時に 2 本まで
-//   node dev/tofu/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
+//   node dev/fixtures/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
 //   node dev/checks/browser-read-limits.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
 import { createRequire } from "module";
 import fs from "fs";

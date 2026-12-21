@@ -65,15 +65,15 @@ Phase 2から**意図的にスコープ外**にしてきた唯一の領域で、
 - **UIの細かい使い勝手の指摘は、ユーザーが実際に使ってまとめて出す方針**（2026-08-03決定）。
   先回りで直さない。ただし**「画面が嘘をつく」類は別扱い**で、気づいたらその場で直す
 - 進捗表示がパネルの一番下にあり初期表示では見えない件は、上の方針で後回し
-- `plum-avatar-testproj` に **Quest対応マテリアル6枚を残してある**
+- `sample-avatar-testproj` に **Quest対応マテリアル6枚を残してある**
   （`Assets/Amatousagi/Plum/Material/Quest/`）。再びQuestに上げたくなったら
   `findings.md` 5章のGUID対応表で `Plum.fbx.meta` の再マップを貼り直せばよい
 
 ## 6. 検証環境
 
-- gco（Fedora Linux 44、hostname: general-console）
+- linux-host（Fedora Linux 44、hostname: linux-host）
 - Redis: podmanコンテナ `unibridge-redis`（`podman start unibridge-redis`）
 - backend: `pnpm dev:backend`（:3001） frontend: `pnpm dev:frontend`（:3000）
-- 検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`
+- 検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`
 - Unity: `~/Unity/Hub/Editor/2022.3.22f1/Editor/Unity`（Androidモジュール導入済み）
 - **`unity-editor/*.cs` を変えたら検証用プロジェクトの `Assets/Editor/` にコピーすること**

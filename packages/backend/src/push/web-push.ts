@@ -4,12 +4,12 @@
 // 本人の確認が要るとき（Claude の許可待ち・アップロードの確認）や、Claude の返答が終わった・止まったとき、
 // アップロードが終わったときに、登録した端末のブラウザへ知らせる。どの出来事で知らせるかは端末ごとに選ぶ。
 //
-// ★Web Push は安全な接続（https）のページでしか登録できない。tofu の画面は tailscale serve の
+// ★Web Push は安全な接続（https）のページでしか登録できない。検証機 の画面は tailscale serve の
 //   https://<名前>.<tailnet>.ts.net（tailnet の中だけに出す、証明書は Tailscale が取る）で開いたときに使える。
 //   Tailscale の IP に http でつないだ画面では登録できない（画面がそう出す）。
 //
 // ★依存を足さずに Node の crypto だけで書く（VAPID の署名 RFC 8292 と、中身の暗号 RFC 8291 の aes128gcm）。
-//   tofu への反映は git pull だけなので、npm の依存を足すと反映の手順が増える。
+//   検証機 への反映は git pull だけなので、npm の依存を足すと反映の手順が増える。
 //
 // 鍵（VAPID）と登録（端末ごとの送り先・選んだ出来事）は `~/.unibridge/web-push.json` に置く。
 // 送り先（プッシュのサービス: Google・Mozilla・Apple）には、暗号にした中身と、どの端末かの印しか渡らない。

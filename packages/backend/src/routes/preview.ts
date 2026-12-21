@@ -747,7 +747,7 @@ const ENCODER_FPS = 60;
 const RESIZE_SETTLE_MS = 150;
 
 /**
- * 温めたエンコーダを用意しておく（作ってから最初の1枚まで 220〜300ms かかる。2026-11-19、tofu の NVENC）。
+ * 温めたエンコーダを用意しておく（作ってから最初の1枚まで 220〜300ms かかる。2026-11-19、検証機 の NVENC）。
  * 配信が次に使う大きさ・形のもの。前の分は閉じる
  */
 function warmSpare(s: StreamSession, width: number, height: number, pixFmt: "rgb24" | "rgba" | "nv12"): H264Encoder | null {
@@ -761,7 +761,7 @@ function warmSpare(s: StreamSession, width: number, height: number, pixFmt: "rgb
 
 // ---------------------------------------------------------------------------
 // 温めたエンコーダの置き場。★配信を開いてから1枚目が出るまでの待ちは、ほとんどがエンコーダの起き上がり
-// （tofu の NVENC で 190〜250ms。Unity が描くのは約 20ms）だった。タブを切り替えた・画面に戻った・読み直した
+// （検証機 の NVENC で 190〜250ms。Unity が描くのは約 20ms）だった。タブを切り替えた・画面に戻った・読み直した
 // ときは、たいてい同じ大きさで開き直すので、閉じた配信と同じ大きさの温めたものを少しの間取っておく（2026-11-19）
 // ---------------------------------------------------------------------------
 const POOL_TTL_MS = 15 * 60 * 1000;
@@ -886,7 +886,7 @@ export function wakePreviewStreams(): void {
 const ACK_WINDOW = 6;
 /**
  * 送る間隔の下限（30fps）。
- * ★50ms（20fps）にしていて、手元の回線でも 20fps で頭打ちだった（本人の指摘）。tofu の実測で
+ * ★50ms（20fps）にしていて、手元の回線でも 20fps で頭打ちだった（本人の指摘）。検証機 の実測で
  *   Unity の1枚は 960×544 で約17ms、1280×720 で約25ms（常駐への往復込み）なので 30fps に収まる。
  *   これより詰めると、Unity の手がほぼ配信だけで埋まり、Inspector などの頼みが待たされる
  */
@@ -936,7 +936,7 @@ function readPose(raw: unknown): Record<string, number> | null {
 
 /**
  * 動画で流す大きさ。★NVENC は小さすぎる枠（短い辺が百数十 px 未満）を「Frame Dimension less than the minimum
- * supported value」と断り、配信が作り直しを繰り返した（2026-11-19、tofu のログ。隠れかけた細いパネル）。
+ * supported value」と断り、配信が作り直しを繰り返した（2026-11-19、検証機 のログ。隠れかけた細いパネル）。
  * 縦横比を保ったまま短い辺を VIDEO_MIN_SIDE まで広げる（画面は枠に合わせて縮めて出す）
  */
 const VIDEO_MIN_SIDE = 160;
@@ -1342,7 +1342,7 @@ previewRouter.get("/stream", async (c) => {
   /**
    * 動画にする。大きさの違う絵（パネルの大きさを変えた直後に、前の大きさで描かれた絵）は捨てて "skip" を返す。
    * 失敗はエンコーダを作り直して次の絵でやり直し、3 回続いたらこの配信は以後 JPEG に切り替える（null を返す）。
-   * ★以前は1回の失敗で JPEG（画質 75）に切り替え、その配信の間ずっと荒いままだった（2026-11-12、tofu の
+   * ★以前は1回の失敗で JPEG（画質 75）に切り替え、その配信の間ずっと荒いままだった（2026-11-12、検証機 の
    *   ログに「Raw frame size mismatch: 2764800 bytes for 1096x840」「did not return a frame in time」）
    */
   /** 測るため: この1枚の符号化でエンコーダを作ったか（作った時刻） */
@@ -1441,7 +1441,7 @@ previewRouter.get("/stream", async (c) => {
   /**
    * この配信が持っている物を片付ける。相手が閉じた（cancel・abort）ときも、こちらが線を閉じるときも通る。
    * ★描くのに失敗して自分で閉じる道が通っておらず、開き直されるたびに温めた ffmpeg が残った
-   *   （tofu で 321 個になり、メモリを使い切った）
+   *   （検証機 で 321 個になり、メモリを使い切った）
    * keepWarm は、次の配信のために同じ大きさのエンコーダを取り置く
    */
   function release(keepWarm: boolean) {

@@ -1,6 +1,6 @@
 # Plan — 操作履歴＋巻き戻し（T1: 記録と表示）
 
-対象リポジトリ: unibridge / 作業機: gco
+対象リポジトリ: unibridge / 作業機: linux-host
 一次情報源: Vault `Human/Projects/Unibridge.md`、着手前の事実は `context.md`
 
 ---
@@ -57,7 +57,7 @@ finishHistoryEntry(...)  ← 操作後の sha256 → エントリを書き出す
 - **失敗したジョブも記録する。** 「押したのに何も起きていない」ことが履歴で分かる方が
   正しいし、失敗しても書き込まれていないという確認（sha256が前後で同じ）にもなる
 - **worker は同時実行数1**なので、控えの取得と索引の更新に排他は要らない
-- 索引の書き出しは一時ファイル + `rename`（同一FS内）。gcoの `/tmp` と `/home` が
+- 索引の書き出しは一時ファイル + `rename`（同一FS内）。linux-hostの `/tmp` と `/home` が
   別FSである件（`EXDEV`）は、控えの置き場所を1本に決めるので発生しない
 
 ### D2. 対象ファイルの解決
@@ -179,7 +179,7 @@ finishHistoryEntry(...)  ← 操作後の sha256 → エントリを書き出す
 
 ---
 
-## 4. 検証（gco実機）
+## 4. 検証（linux-host実機）
 
 準備: **検証で書き換えるシーン/Prefabを先に `Assets` の外へコピーして控える**
 （`~/backup-verify/operation-history-2026-08-06/`、`baseline-sha256.txt`）。
@@ -372,7 +372,7 @@ type HistoryRevertability = {
 
 `GET /api/history` の返り値に `revert: Record<entryId, HistoryRevertability>` を足す。
 
-## 8. 検証（gco実機）
+## 8. 検証（linux-host実機）
 
 準備: **検証で書き換えるシーン/Prefabを先に `Assets` の外へコピーして控える**
 （`~/backup-verify/operation-history-t2-2026-08-06/`、`baseline-sha256.txt`）。

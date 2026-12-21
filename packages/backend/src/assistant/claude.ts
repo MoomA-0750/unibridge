@@ -747,7 +747,7 @@ const COMPACT_COMMAND =
  * 会話の自動の引き継ぎ（2026-11-20、本人の頼み）。区切り（返答が済み、待っている発言・許可・選択肢の返事が無い）で
  * 会話が COMPACT_AT を超えたとき、/compact の代わりに、前のプロセスに要点を書かせて Claude Code の会話を新しく始める
  * （画面の会話は一続きのまま）。
- * ★tofu の記録（11-18〜11-20 の整理 8 回）では、整理の直後に読む量は会話の始め（そのときは 65k）より 4〜16k 大きいだけで、
+ * ★検証機 の記録（11-18〜11-20 の整理 8 回）では、整理の直後に読む量は会話の始め（そのときは 65k）より 4〜16k 大きいだけで、
  *   ほとんどは要約（9〜17k 字）だった。新しい会話も始め＋要点なので、要点の大きさが同じなら得は無い。
  *   そこで、前の整理が始めより HANDOFF_WHEN_EXCESS 以上大きく残した会話だけ、次は短い要点（HANDOFF_MAX_CHARS）で引き継ぐ。
  *   UNIBRIDGE_ASSISTANT_HANDOFF=always / never で切り替えられる（確かめ用）
@@ -801,7 +801,7 @@ const RESUME_WITHIN_MS = 30 * 60_000;
 /**
  * backend が起きたときに呼ぶ。返答の途中で止まった会話（inProgress が残っている）に、続きを頼む。
  * ★backend を作り直すと（tsx watch・反映）子の Claude Code も止まり、画面は空の返答のまま黙っていた。
- *   本人が「止まっていたら再開して」と送るまで 12 分止まっていた（2026-11-13、tofu）
+ *   本人が「止まっていたら再開して」と送るまで 12 分止まっていた（2026-11-13、検証機）
  */
 export function resumeInterruptedRuns(): number {
   let names: string[] = [];
@@ -1098,7 +1098,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "--permission-prompt-tool", "mcp__unibridge__approve",
     // 読むだけの道具は、Claude Code でファイルを読むのと同じく聞かない
     "--plugin-dir", PLUGIN_DIR,
-    // 組み込みの道具は、パネルの会話が使っている物だけ（tofu の記録 67 本、2026-11-20）。ほかは説明だけで文脈を食う
+    // 組み込みの道具は、パネルの会話が使っている物だけ（検証機 の記録 67 本、2026-11-20）。ほかは説明だけで文脈を食う
     "--tools", PANEL_BUILTIN_TOOLS,
     "--allowedTools",
     "Read", "Glob", "Grep",
@@ -1123,7 +1123,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__upload_avatar", "mcp__unibridge__upload_status",
     // ★Auto と「編集を許可」では、操作履歴から戻せるシーンの書き換えも聞かない。Auto は許可の一覧に無い道具を
     //   呼ぶたびに Claude Code が別に安全の判定を走らせ、会話が長いと1回 5〜6 秒かかっていた（2026-11-13、
-    //   tofu の salt-avatar の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
+    //   検証用アバタープロジェクト の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
     //   「手動」では従来どおり画面で聞く
     ...(editsAllowed(mode) ? REVERSIBLE_EDIT_TOOLS : []),
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}${handoffNote}`,

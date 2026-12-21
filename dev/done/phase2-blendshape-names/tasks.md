@@ -19,7 +19,7 @@
 - [x] 異常系（sharedMesh=null、件数不一致、別コンポーネント）のフォールバック
 - [x] TypeScriptの変更は無し（C#のみ）。frontendも無変更で済んだ
 
-## 検証（gco実機・実アバター）
+## 検証（linux-host実機・実アバター）
 
 - [x] `Plum.prefab`の`Body`でBlendShape名が出ること
       → `[0] mouth_default` / `[1] highlight_default`

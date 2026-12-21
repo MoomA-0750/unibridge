@@ -1,6 +1,6 @@
 # Findings — 自動プレビュー（編集後の自動再撮影）
 
-実施日: 2026-07-31 / 環境: gco（Fedora Linux 44）/ 検証用プロジェクト: `plum-avatar-testproj`
+実施日: 2026-07-31 / 環境: linux-host（Fedora Linux 44）/ 検証用プロジェクト: `sample-avatar-testproj`
 
 ## ユーザーの判断
 

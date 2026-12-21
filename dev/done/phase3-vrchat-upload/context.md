@@ -4,8 +4,8 @@ Phase 3「仕上げ」の最後の項目。**成果物は実装ではなく調�
 「できる／できない／条件付きでできる」を実測で確定させ、できるなら
 次セッションが実装に入れる粒度のplanを残す。
 
-- 実施環境: gco（Fedora Linux 44、hostname `general-console`）
-- 検証用プロジェクト: `~/Documents/git-cloned/plum-avatar-testproj`
+- 実施環境: linux-host（Fedora Linux 44、hostname `linux-host`）
+- 検証用プロジェクト: `~/Documents/git-cloned/sample-avatar-testproj`
 - Unity: `~/Unity/Hub/Editor/2022.3.22f1/Editor/Unity`（xvfb-run経由、`-force-vulkan`）
 - SDK: `com.vrchat.base` 3.10.4 / `com.vrchat.avatars` 3.10.4（`Packages/`にソース同梱）
 
@@ -78,7 +78,7 @@ if (window == null)
 
 保存先は未確定。`ApiCredentials` は `VRCCore-Editor.dll` 内（ソース非公開）。
 候補は PlayerPrefs（Linuxでは `~/.config/unity3d/<Company>/<Product>/prefs`）。
-**gcoには現時点でVRChatのログイン痕跡が無い**（`plum-avatar` の prefs には
+**linux-hostには現時点でVRChatのログイン痕跡が無い**（`sample-avatar` の prefs には
 `UnityGraphicsQuality` と `unity.cloud_userid` の2キーのみ）。
 `Cookies/Library`（BestHTTPのCookieJar）は存在するが8バイトで実質空。
 
@@ -87,11 +87,11 @@ if (window == null)
 
 ### 3. 【重要】実アバターの上書き事故は「起きうる」状態にある
 
-`plum-avatar-testproj` は実アバターのコピーなので、blueprint id が残っている:
+`sample-avatar-testproj` は実アバターのコピーなので、blueprint id が残っている:
 
 | 場所 | blueprintId |
 |---|---|
-| `Assets/Scene/base.unity`（PrefabInstanceのオーバーライド） | **`avtr_bb2ca3b9-eb6f-4a5d-9a2c-ea63da9d64a6`** |
+| `Assets/Scene/base.unity`（PrefabInstanceのオーバーライド） | **`avtr_00000000-0000-4000-8000-000000000000`** |
 | `Assets/Amatousagi/Plum/Kaihen_prefab/Plum_kaihen.prefab` | 空文字（オーバーライドで打ち消し） |
 | `Assets/Amatousagi/Plum/Plum.prefab` | 空 |
 
@@ -118,10 +118,10 @@ Linuxエディタでのビルドに影響するかは要確認。
 
 ### 5. 【重要】testprojと実プロジェクトはPlayerPrefsを共有している
 
-両方とも `companyName: DefaultCompany` / `productName: plum-avatar` なので、
-PlayerPrefsの保存先 `~/.config/unity3d/DefaultCompany/plum-avatar/` が**同一**。
-`~/Documents/git-cloned/plum-avatar`（実プロジェクト）と
-`~/Documents/git-cloned/plum-avatar-testproj` は別ディレクトリだが、
+両方とも `companyName: DefaultCompany` / `productName: sample-avatar` なので、
+PlayerPrefsの保存先 `~/.config/unity3d/DefaultCompany/sample-avatar/` が**同一**。
+`~/Documents/git-cloned/sample-avatar`（実プロジェクト）と
+`~/Documents/git-cloned/sample-avatar-testproj` は別ディレクトリだが、
 ここに保存されるものは共有される。
 
 - 好都合な面: 実プロジェクトでログインすればtestprojからも見える（かもしれない）
@@ -144,7 +144,7 @@ PlayerPrefsの保存先 `~/.config/unity3d/DefaultCompany/plum-avatar/` が**同
 1. **`-batchmode` でSDKコントロールパネルのEditorWindowを開けるか。**
    開けなければ `TryGetBuilder` が通らず、公式ビルドAPI経路そのものが使えない。
    ダメな場合の代替: `-batchmode` を外してXvfb上でGUIモードのUnityを動かす
-   （gcoはXvfb+Vulkanで実描画できることが確認済みなので可能性はある）
+   （linux-hostはXvfb+Vulkanで実描画できることが確認済みなので可能性はある）
 2. **GUIで入れた認証を、別プロセスのUnityから復元できるか。**
    `ApiCredentials.Load()` が通り `APIUser.IsLoggedIn` が真になるか
 3. **ビルドがLinuxエディタで完走するか。** ターゲット切り替えの要否・所要時間・

@@ -115,7 +115,7 @@ public static partial class UnibridgeTools
                         // ★NDMF（Modular Avatar の Scale Adjuster・おちびちゃん化など）のプレビュー中は、画面に出ているのは
                         //   元のメッシュではなく仮の物（影の骨で縮めた姿）。元のメッシュを焼いて置くと、元の大きさの頭の
                         //   位置に顔だけが浮いて写り、元を止めたので NDMF も実際の顔を描かず、カードの写真が本物と違う
-                        //   表情・髪の無い顔になった（2026-11-19、本人の指摘。salt-avatar の Salt_Chibi）。仮の物を焼く
+                        //   表情・髪の無い顔になった（2026-11-19、本人の指摘。アバタープロジェクトのデフォルメ素体）。仮の物を焼く
                         sceneRenderers ??= CollectSceneRenderers();
                         foreach (var smr in touched) BakeForPreview(smr, restore, PreviewProxyFor(smr, sceneRenderers));
                         Texture2D tex = RenderPreviewTexture(pose, width, height);
@@ -529,7 +529,7 @@ public static partial class UnibridgeTools
                 foreach (Renderer r in t.GetComponentsInChildren<Renderer>(true))
                 {
                     // ★スキンのメッシュの範囲（bounds・localBounds）は、作り手がアバター全体の大きさにしていることが
-                    //   多く、髪や尻尾でも全身が写った（2026-11-13、tofu の salt-avatar）。今の姿勢の形の頂点で取る
+                    //   多く、髪や尻尾でも全身が写った（2026-11-13、検証用アバタープロジェクト）。今の姿勢の形の頂点で取る
                     if (r is SkinnedMeshRenderer s2o && s2o.sharedMesh != null && Shown(s2o) is SkinnedMeshRenderer s2)
                     {
                         if (!baked.TryGetValue(s2, out Mesh bm2))

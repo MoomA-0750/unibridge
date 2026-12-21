@@ -8,7 +8,7 @@
 - [x] インストール済みパッケージの入口（`[MenuItem]` / `[AddComponentMenu]`）を全部拾って分類する
 - [x] 方針を「グローバルに効くものだけ。個別対応は拡張機能の口へ」に確定
 - [x] 独立した3体のサブエージェントにプランをレビューさせ、指摘を `context.md` 6章に反映
-- [x] 検証対象を `Assets` の外へコピーして控える（`backup-before-probe/`。git HEADも記録）
+- [x] 検証対象を `Assets` の外へコピーして控える（実プロジェクトの控えは非公開の検証資料。git HEADも記録）
 - [x] Vault `Human/Projects/Unibridge.md` のマージ衝突マーカーを直す（`context.md` 4章）
 - [x] 実測用プローブを書く（`probe/UnibridgeProbe.cs`。S1〜S14）
 
@@ -396,7 +396,7 @@
             別に用意しないと測れない。必要になったら測る
   - [x] **わざとドメインリロードさせても殺されない**（F28-7。落ちていたのは4〜6秒）
   - [x] GUI常駐でプレビューが今までどおり撮れる（F28-7。640x360/50ms）
-    - [x] **Linux（gco）でのGUI常駐は未実測**。macOSは GUI/batch とも `-force-metal` なので
+    - [x] **Linux（linux-host）でのGUI常駐は未実測**。macOSは GUI/batch とも `-force-metal` なので
           `vulkan → glcore` の切り替わりを踏んでいない
           → **未実測のままクローズ**（2026-08-25）。実機がLinuxでないと測れない
 - [x] ★GUIに切り替えると**ツールが勝手にプロジェクトを書き換える**ことを伝える導線（F28-8）

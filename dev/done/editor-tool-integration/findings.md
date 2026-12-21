@@ -462,7 +462,7 @@ D18の検査スクリプトを最初に書いたとき、15件引っかかった
 ## F15. L1のUnity側を実装して、実機で確かめたこと（2026-08-21）
 
 `ListComponentTypes` / `AddComponentToGameObject` / `RemoveComponentFromGameObject` と
-D24の型照合を書き、**同じUnity（plum-avatar-testproj / 2022.3.22f1）で動かして確かめた**。
+D24の型照合を書き、**同じUnity（sample-avatar-testproj / 2022.3.22f1）で動かして確かめた**。
 
 ### F15-1. D23の列挙条件は**そのままでは使えなかった**。285件が落ちる
 
@@ -2053,7 +2053,7 @@ DisplayDialog を踏む
 **3. GUI常駐でプレビューが撮れる** — `RenderPreviewFrame` を GUI常駐で実行し、
 640x360のJPEGが50msで取れた（絵も正しい）。ただし**macOSは GUI/batch とも
 `-force-metal`** なので、`vulkan → glcore` の切り替わりが効くのは Linux。
-**Linux（gco）でのGUI常駐は未実測**。
+**Linux（linux-host）でのGUI常駐は未実測**。
 
 ### F28-8. ★GUI常駐は**勝手にプロジェクトを書き換える**
 
@@ -2149,8 +2149,8 @@ Selection = null  ← 押しても選択は汚れていない
 | `InspectorWindow` が2枚ある（ドック側と浮かせた側） | **`HostView` かを肯定形で確かめて**から撮る（7.3の設計どおり。ドック側を撮ると死ぬ＝F22-8） |
 | 絵のハッシュはウィンドウが動くだけで変わる | ハッシュ「一致」を正常の条件にしない。**不一致を撮り直しの合図に使うだけ**にする |
 
-**記録**: プローブは `probe/UnibridgeLockProbe.cs`、実測ログは `probe/report-l3-lock.txt`、
-撮れた絵は `probe/l3-shots/lock-*.png`（上下反転しているのは既知＝F22）。
+**記録（実環境のログ・画像は非公開の検証資料）**: プローブは `probe/UnibridgeLockProbe.cs`、実測ログは 非公開の実測ログ、
+撮れた絵は 非公開の検証画像（上下反転しているのは既知＝F22）。
 
 ---
 
@@ -2217,8 +2217,8 @@ Unity Hubを一度開いて再発行させるまで、L3-bの残りは測れな�
 ## F31. L3-bを実測した（2026-08-24）
 
 ライセンスを再発行してもらって再開。**書いたものは全部動いた。**
-実測ログは `probe/report-l3b.txt` / `probe/report-l3b-2.txt`、
-撮れた絵は `probe/l3b-shots/`、そのプロジェクトの窓の型は `probe/l3b-window-types.txt`。
+実測ログは 非公開の実測ログ / 非公開の実測ログ、
+撮れた絵は 非公開の検証画像、そのプロジェクトの窓の型は 非公開のウィンドウ型記録。
 
 ### F31-1. ★ドックに載った窓への門は本当に止まった（いちばん危なかったところ）
 
@@ -2241,7 +2241,7 @@ Unity Hubを一度開いて再発行させるまで、L3-bの残りは測れな�
 | コンパイル | 通った。`EditorWindow` の型 **223件**（走査234件 / 本体以外76件） |
 | 浮かせて開く | `parentKind=HostView` `capturable=true`。idは負値（`-2862` 等） |
 | 撮影 | 1040×1240px / `pixelsPerPoint=2.0`。178〜571ms |
-| **上下反転** | **戻せている**（`probe/l3b-shots/hierarchy-2.png` は文字が読める向き） |
+| **上下反転** | **戻せている**（非公開の検証画像 は文字が読める向き） |
 | 閉じる | 閉じた後にもう一度閉じても失敗にしない。閉じた窓を撮ると「もう開いていません」 |
 | `position` | **やはりリクエスト間で動いた**（`0,0` → `209,60`）。F29-6の再現 |
 
@@ -2300,8 +2300,8 @@ FaceEmoの `Launch` は `Resources.FindObjectsOfTypeAll<MainWindow>()` で既存
 L3-bは「窓が出る」までだった（F31-4。中身は "not initialized"）。今回、
 **対象を差す → ◉を押す → 選ぶ → Launchを押す → ツールの窓を押す**まで一続きに通った。
 
-実測ログは `probe/report-l3d-a.txt` / `-b.txt` / `-c.txt`、
-撮れた絵は `probe/l3d-shots/`。
+実測ログは 非公開の実測ログ、
+撮れた絵は 非公開の検証画像。
 
 ### F32-0. ★今回はRedisを起こして**本番の経路**で測った
 
@@ -2368,7 +2368,7 @@ Target Avatar  [ Plum (VRC Avatar Descriptor) ] ◉
 Please specify the target avatar.  →  [ Launch FaceEmo ]
 ```
 
-**L3-dの受け入れ条件そのもの。** `probe/l3d-shots/confirm-inspector.png`。
+**L3-dの受け入れ条件そのもの。** 非公開の検証画像。
 
 ### F32-4. ★`SendEvent` の `false` は「効かなかった」ではない（F26-2の続き）
 
@@ -2402,7 +2402,7 @@ F24-4 / F31-5の読みどおりだった。順番は:
 `Launch` は `GetWindow` ではなく `Resources.FindObjectsOfTypeAll<MainWindow>()` で
 既存を探す（F24-4）ので、こちらが置いたものが確実に当たる。
 
-撮った絵（`probe/l3d-shots/launch-mainwindow.png`、2136x1400px）には
+撮った絵（非公開の検証画像、2136x1400px）には
 `Expression Patterns` / `Expressions` / `Apply to Avatar` まで**完全に描かれていた**。
 F31-4で撮れた空の `MainWindow` とは別物。
 
@@ -3196,7 +3196,7 @@ broken-json → 「6 行目のあたりでJSONとして読めなくなりまし�
 
 - 一時的な置き場: `UNIBRIDGE_TOOL_DATA_DIR`。**本物の `~/.unibridge/tool-data` は最後まで触っていない**
 - 蓄積した警告のバッジ（F38-1の2つ目）を出すために、
-  `~/.unibridge/history/plum-avatar-testproj/adapter-outcomes.json` の
+  `~/.unibridge/history/sample-avatar-testproj/adapter-outcomes.json` の
   `zz-fails-midway` の `ever*` を3つ立てた。**控えを取ってから書き換え、確認後に戻した**
 - ハーネス側で踏んだ自分の罠: 「更新」ボタンはHierarchyにも履歴にもあるので、
   **DOM順で最初のものを押すと別のパネルを更新して「反映されない」ように見える**。

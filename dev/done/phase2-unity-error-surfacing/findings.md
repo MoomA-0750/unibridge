@@ -95,7 +95,7 @@ logs (件数=3):
 
 ## 対応しなかったもの
 
-- **frontendでの表示確認**: gcoでfrontendを起動していないため未確認。
+- **frontendでの表示確認**: linux-hostでfrontendを起動していないため未確認。
   既存のSSEログ表示の仕組みに載せているだけなので届くはずだが、実ブラウザ確認はしていない
 - **エラーパターンの網羅**: 現状は`[UnibridgeTools] ... failed`・`Exception:`・
   `error CS`・`Unhandled Exception`の4種。実地で拾いながら育てる前提。

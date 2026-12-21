@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Claude パネルの試験を流す（2026-11-20）。
 //
-//   node packages/backend/assistant/evals/run.mjs --base https://to-fu.zonkey-musical.ts.net --project salt-avatar \
+//   node packages/backend/assistant/evals/run.mjs --base http://127.0.0.1:3001 --project sample-avatar \
 //        [--only toggle-hat,hat-fit] [--repeat 2] [--model sonnet] [--keep] [--slow] [--label 指示を整理した後]
 //   --slow: 時間のかかる場面（"slow": true。Quest・iOS のビルドなど）も流す
 //   --regrade results/<日時>.json: 流し直さず、その記録を今の採点で採点し直す（記録を残すようにした回から）
-//   --apply --apply-project salt-avatar-eval --reset-cmd "<写しを戻す命令>":
+//   --apply --apply-project sample-avatar-eval --reset-cmd "<写しを戻す命令>":
 //     変える道具を通して（モード「編集を許可」）、試験用の写しのプロジェクトで流し、変えた後の結果も採点する。
 //     "apply" を持つ場面だけを流す。場面ごとに、写しの Unity を止め、reset-cmd で写しを戻し、決めたシーンを開き直してから流す。
 //     変えた後の結果は scenarios/<apply.outcome>（before・evaluate を持つ .mjs）が backend の口で直接読んで採点する。
@@ -33,7 +33,7 @@ const args = Object.fromEntries(
 );
 const base = String(args.base ?? "http://127.0.0.1:3001").replace(/\/$/, "");
 const apply = !!args.apply;
-const project = String(apply ? (args["apply-project"] ?? "salt-avatar-eval") : (args.project ?? "salt-avatar"));
+const project = String(apply ? (args["apply-project"] ?? "sample-avatar-eval") : (args.project ?? "sample-avatar"));
 if (apply && !/-eval$/.test(project)) throw new Error("--apply は名前が -eval で終わる写しのプロジェクトでだけ流す");
 const repeat = Number(args.repeat ?? 1);
 const timeoutMs = Number(args.timeout ?? 20) * 60_000;

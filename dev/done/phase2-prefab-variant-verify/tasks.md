@@ -1,7 +1,7 @@
 # Tasks
 
 Phase 2タスク4の積み残し「Prefab Variant・入れ子Prefabは未検証」を、
-実アバター`plum-avatar-testproj`で検証する。
+実アバター`sample-avatar-testproj`で検証する。
 
 ## 受け入れ条件（EARS記法）
 

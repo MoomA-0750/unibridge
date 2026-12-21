@@ -938,7 +938,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 Graphics.ExecuteCommandBuffer(cb);
                 RenderTexture.active = rt;
                 // ★コマンドで描いた絵は、cam.Render() の絵と上下の向きが違う。UV が上から始まる環境
-                //   （Vulkan・D3D・Metal）では読み出しの行と画面の行が同じ向きになる（tofu の Vulkan で、
+                //   （Vulkan・D3D・Metal）では読み出しの行と画面の行が同じ向きになる（検証機 の Vulkan で、
                 //   下から数えると脚の間を押してパーカーが引けた）。そうでない環境（OpenGL）は下から数える
                 int row = SystemInfo.graphicsUVStartsAtTop ? y : height - y - rh;
                 px.ReadPixels(new Rect(x, row, rw, rh), 0, 0);
@@ -1170,7 +1170,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
         parts.Sort(StringComparer.Ordinal);
         // ★実際に当たっている環境光（球面調和）も入れる。設定が同じでも、Unity を起こした直後は
-        //   まだ作られておらず、最初の1枚だけ色味が違った（2026-11-13、tofu で確かめた）
+        //   まだ作られておらず、最初の1枚だけ色味が違った（2026-11-13、検証機 で確かめた）
         var sh = RenderSettings.ambientProbe;
         float shSum = 0f;
         for (int ch = 0; ch < 3; ch++) for (int k = 0; k < 9; k++) shSum += sh[ch, k] * (ch * 9 + k + 1);
@@ -6899,7 +6899,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         Debug.Log($"[UnibridgeDaemon] 未保存の印が付きました: {scene.name} <- {caller}");
         // ★Inspector を描いただけで印を付けるエディターがある（VRChat SDK の Avatar Descriptor は、
         //   初めて描いたときに中身を変えずに SetDirty する）。根を選ぶだけで「Salt*」が付き、
-        //   保存すると触っていない変更を書いたように見えた（2026-11-17、tofu の salt-avatar）。
+        //   保存すると触っていない変更を書いたように見えた（2026-11-17、検証用アバタープロジェクト）。
         //   Inspector を描く途中で付いた印だけ、描き終わってから中身を保存した時と比べ、同じなら外す
         if (Application.isBatchMode && frames.Any(f => f.Contains("OnInspectorGUI") || f.Contains("InspectorElement")))
         {
@@ -7539,7 +7539,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     //
     // ★unibridge の道具で値・マテリアル・GameObject の表示を変えても、NDMF のプレビュー（シーンで実際に
     //   描かれている仮の物）が古いまま残ることがあった。髪のマテリアルを替えても色が変わらず、Claude が
-    //   「Force Reset Preview」を3回呼んで確かめ直していた（2026-11-13、tofu の salt-avatar）。
+    //   「Force Reset Preview」を3回呼んで確かめ直していた（2026-11-13、検証用アバタープロジェクト）。
     //   古い絵を見て体の調整を判断し、外していた。そこで、シーンを書き換えた依頼のあとに同じメニューを呼ぶ。
     //   続けて書き換えるときは、最後の書き換えから少し待って1回だけ作り直す
     // -------------------------------------------------------------------------
@@ -7718,7 +7718,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 {
                     // ★依頼の中で保存したシーンに、Undo の区切りを付けた時点で Unity が未保存の印を付け直す
                     //   （区切りで記録をまとめると、その物のシーンに印が付く）。保存したのに「*」が残っていた
-                    //   （2026-11-18、ub-world-test で set_property の直後）。区切りの前は印の無かったシーンに
+                    //   （2026-11-18、検証用ワールドプロジェクト で set_property の直後）。区切りの前は印の無かったシーンに
                     //   付いた印は、中身を保存した時と比べ、同じなら外す（違えば残す）
                     var cleanBefore = new List<int>();
                     for (int si = 0; si < UnityEngine.SceneManagement.SceneManager.sceneCount; si++)
@@ -7737,7 +7737,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                         ScheduleNdmfPreviewReset();
                         // ★開いている Inspector の編集画面を作り直す（今の値を読み直させる）。Claude が値を書いたあと、前から開いて
                         //   いた Inspector の編集画面が古い値を持ったままで、本人がそこで別の欄を触って保存すると古い値に戻った
-                        //   （2026-11-19、salt-avatar。Remove Avatar Dynamics がオンに戻り、PhysBone が全部外れる設定になった）
+                        //   （2026-11-19、検証用アバタープロジェクト。Remove Avatar Dynamics がオンに戻り、PhysBone が全部外れる設定になった）
                         if (request.method.IndexOf("EditorWindow", StringComparison.Ordinal) < 0) RefreshAllInspectors();
                     }
                 }

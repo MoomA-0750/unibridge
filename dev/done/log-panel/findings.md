@@ -1,6 +1,6 @@
 # Findings — S5 ログ集約パネル（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `plan.md` 2章、前提は `context.md`。
 
 ---
@@ -123,7 +123,7 @@ id: 5
 | 対象 | 控え | 最終状態 |
 |---|---|---|
 | `packages/backend/.env` | scratchpad に `env.backup` | **sha256一致で復帰済み**（`d4e2e884…`） |
-| `plum-avatar-testproj` | — | 触っていない（偽Unityは本物を起動しない） |
+| `sample-avatar-testproj` | — | 触っていない（偽Unityは本物を起動しない） |
 | 集約ログ | — | 検証中に「消す」で空にした（メモリだけなので影響なし） |
 
 検証中に投入したジョブ（hierarchy-dump 3件）は全部失敗で終わっている。

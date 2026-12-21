@@ -1,6 +1,6 @@
 # Context — S5 ログ集約パネル（着手前に分かっていること）
 
-対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-12
+対象リポジトリ: unibridge / 作業機: linux-host / 起票 2026-08-12
 親: `dev/done/usage-feedback-2026-08/`（そちらのS5）
 元メモ: Vault `Inbox/Unibridge-使用メモ.md` p.43-45
 

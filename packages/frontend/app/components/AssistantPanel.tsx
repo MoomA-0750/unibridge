@@ -327,8 +327,8 @@ function formatWhen(iso: string): string {
 
 /**
  * 前に開いていた会話は、プロジェクトごとに覚える。
- * ★1つしか覚えていなかったので、salt-avatar で開いた会話が ub-world-test を開いても出て、
- *   その会話の値のカードが ub-world-test のシーンを読みに行って失敗した（2026-11-18 の点検）
+ * ★1つしか覚えていなかったので、検証用アバタープロジェクト で開いた会話が 検証用ワールドプロジェクト を開いても出て、
+ *   その会話の値のカードが 検証用ワールドプロジェクト のシーンを読みに行って失敗した（2026-11-18 の点検）
  */
 function sessionKey(): string {
   return `${SESSION_KEY}.${projectScope() ?? ""}`;

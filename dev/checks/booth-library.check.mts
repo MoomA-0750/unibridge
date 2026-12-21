@@ -42,13 +42,13 @@ try {
     snapshot,
     user: { items: { "111": { tags: ["衣装", "夏"] } } },
     links: { files: { "IshouA_v1.zip": { itemId: 111, downloadableId: 9001, at: 1 } } },
-    installs: { "salt-avatar": { "IshouA_v1/sub/x.unitypackage": { at: 5, source: "import" } } },
+    installs: { "sample-avatar": { "IshouA_v1/sub/x.unitypackage": { at: 5, source: "import" } } },
     downloads: dl,
   });
   const a = st.items[0];
   assert.deepEqual(a.tags, ["衣装", "夏"]);
   assert.equal(a.fileStates[0].downloads[0].how, "recorded", "記録した紐付け");
-  assert.deepEqual(a.fileStates[0].installedIn.map((x) => x.project), ["salt-avatar"], "展開したフォルダから取り込んでも品に付く");
+  assert.deepEqual(a.fileStates[0].installedIn.map((x) => x.project), ["sample-avatar"], "展開したフォルダから取り込んでも品に付く");
   assert.equal(a.fileStates[1].downloads.length, 0, "落としていないファイル");
   const h = st.items[1];
   assert.equal(h.gift, true);

@@ -66,7 +66,7 @@ export function runningDaemonKeys(): string[] {
  * 人が頼んだ仕事（取り込み・アップロード・メニューの実行など）が走っているか。
  * ★読むだけの仕事（画面が自動で頼む Hierarchy の読み込み・撮影など）は数えない。開いている画面は
  *   それを絶えず頼むので、数えると知らせた常駐が「仕事中」になって候補から外れ、知らせが別の
- *   常駐へ移っていった（tofu で確かめた）。読むだけの仕事は途中で止まってもやり直す
+ *   常駐へ移っていった（検証機 で確かめた）。読むだけの仕事は途中で止まってもやり直す
  */
 async function isBusy(key: string): Promise<boolean> {
   const q = peekQueue(key);
@@ -128,7 +128,7 @@ async function enforce(): Promise<void> {
       pending.delete(key);
       reportLog("unity", `[Daemon] 立てておける Unity の数（${config.unityDaemon.maxDaemons}）を超えたので、${key} の Unity を閉じます`);
       // ★止める前に印を付ける。止め終わってから付けると、止めている間に待っていた頼みが、
-      //   印の付く前に Unity を起こし直した（tofu で確かめた）
+      //   印の付く前に Unity を起こし直した（検証機 で確かめた）
       park(key);
       await runInProject(key, () => stopUnityDaemonSaving("立てておける Unity の数を超えたため")).catch((e) => {
         unpark(key);

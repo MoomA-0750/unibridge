@@ -20,7 +20,7 @@
 `next.config.ts` で `/api/:path*` → `http://127.0.0.1:3001/api/:path*` にリライトしている。
 
 **理由（これが今回いちばん重要な判断）**:
-スマホから `http://to-fu.tailnet.example:3000` を開いた場合、クライアントJSが
+スマホから `http://unity-host.example.net:3000` を開いた場合、クライアントJSが
 `localhost:3001` を叩くと**スマホ自身の3001番**を指してしまい繋がらない。
 かといってbackendのURLを環境変数で持たせると、localhost・LAN・Tailscaleで
 設定を切り替える必要が出てくる。
@@ -33,7 +33,7 @@
 
 副次的に、backend側のCORS設定（SvelteKit前提の5173/4173のまま放置されていた）は
 「frontendを通さず直接叩くデバッグ時の保険」という位置づけに変わった。
-localhost / LAN(192.168.x.x) / Tailscale(100.64.0.0/10) / MagicDNS(*.ts.net) を
+localhost / LAN(プライベート IP) / Tailscale(192.0.2.10/10) / MagicDNS(*.ts.net) を
 許可する関数形式に書き換えてある。**アクセス制御はTailscaleのネットワークレベルで行う方針
 なので、ここでオリジンを絞ることはセキュリティ境界ではない**（コメントにも明記した）。
 
@@ -42,10 +42,10 @@ localhost / LAN(192.168.x.x) / Tailscale(100.64.0.0/10) / MagicDNS(*.ts.net) を
 - `next dev --hostname 0.0.0.0` でないと外部から繋がらない
 - Next.jsは**開発時にdev用アセットへのクロスオリジンリクエストを既定でブロックする**。
   `next.config.ts` の `allowedDevOrigins` に
-  `to-fu.tailnet.example` / `198.51.100.11` / `192.0.2.5` を明示的に許可した
+  `windows-host.tailnet.example` / `198.51.100.11` / `192.0.2.5` を明示的に許可した
 - `app/layout.tsx` に `viewport`（`width=device-width, initialScale=1`）を追加
 
-to-fuのMagicDNS名は **`to-fu.tailnet.example`**（tailnet: `example-tailnet.ts.net`）。
+windows-hostのMagicDNS名は **`windows-host.tailnet.example`**（tailnet: `unity-host.example.net`）。
 
 ### エラーを握り潰さない実装
 

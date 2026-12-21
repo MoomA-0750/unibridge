@@ -1,6 +1,6 @@
 # Plan — 隠しているものの一覧＋個別に戻す
 
-対象リポジトリ: unibridge / 作業機: gco
+対象リポジトリ: unibridge / 作業機: linux-host
 一次情報源: Vault `Human/Projects/Unibridge.md`、着手前の事実は `context.md`
 
 ---
@@ -145,7 +145,7 @@ Unity側（`RevertRemovedGameObjectInScene` / `…InPrefab`）の手順:
 | D4 | 対象 | **シーンとPrefabの両方**。削除が両方でできる以上、片方だけだと戻せない場所が残る |
 | D5 | 確認の段数 | **1押しで実行**（既定のまま。ユーザーには確認していない）。削除と違って**足す方向**で、履歴にも残り、また消せる。2段階にすると「戻すのは怖いこと」という誤った印象になる |
 
-## 6. 検証（gco実機）
+## 6. 検証（linux-host実機）
 
 控え: `~/backup-verify/removed-override-restore-2026-08-06/`（**内容をコピー**。
 アセットファイル自体は退避しない）。対象は `base 1.unity` /

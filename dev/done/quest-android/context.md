@@ -33,7 +33,7 @@ Quest対応は「タスク1〜2で構造だけ入れておく」という判断�
 3. ~~**一度もAndroidで実行していない**（未検証）~~
    → 2026-08-02にLinuxで、2026-08-13にmacOSで実行した（`findings.md`）
 
-### 1. gco の Android ビルドモジュールは**導入済み**
+### 1. linux-host の Android ビルドモジュールは**導入済み**
 
 ```
 ~/Unity/Hub/Editor/2022.3.22f1/Editor/Data/PlaybackEngines/
@@ -44,7 +44,7 @@ Quest対応は「タスク1〜2で構造だけ入れておく」という判断�
 
 ### 2. 【検証の障害】検証用アバターは**そのままではQuestに上げられない**
 
-`plum-avatar-testproj` のマテリアル13枚のうち、少なくとも
+`sample-avatar-testproj` のマテリアル13枚のうち、少なくとも
 `Plum_Face` / `Plum_Body` / `Plum_Costume` は **lilToon** を使っている。
 **VRChatのQuest（Android）は lilToon を受け付けない**（`VRChat/Mobile/*` 系のみ）。
 そのまま上げるとバリデーションで弾かれる。
@@ -107,7 +107,7 @@ Quest対応は「タスク1〜2で構造だけ入れておく」という判断�
 
 ## 検証環境
 
-- gco（Fedora Linux 44）。`~/Documents/git-cloned/plum-avatar-testproj`
+- linux-host（Fedora Linux 44）。`~/Documents/git-cloned/sample-avatar-testproj`
 - Unity 2022.3.22f1（Androidモジュール導入済み）
-- **gcoのUnityライセンスは有効（Personal）**。`No ULF license found` は正常
+- **linux-hostのUnityライセンスは有効（Personal）**。`No ULF license found` は正常
 - アップロードはGUIモード必須（`xvfb-run` 経由）。PC版で実績あり

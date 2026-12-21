@@ -4,7 +4,7 @@
 
 ### 監査の進め方
 
-to-fu（Windows）上のセッションではgco（Fedora Linux 44）実機での動作検証ができないため、
+windows-host（Windows）上のセッションではlinux-host（Fedora Linux 44）実機での動作検証ができないため、
 「実行して確認する」といういつもの方針が使えない。代わりに:
 
 1. `grep`でWindows固有パターン（`win32`、`AppData`、`C:\\`、`.exe`決め打ちなど）を横断検索
@@ -24,7 +24,7 @@ Linuxでのみ`xvfb-run <UnityPath> <args>`という形でUnityをラップし�
 付けない限り）。Unityジョブが異常終了してXのロックファイルが残ったり、他プロセスが
 同じ番号を使っていたりすると、次回起動が「Server is already active for display 99」で
 即座に失敗しうる。`-a`を付けて空き番号を自動選択させるよう修正。
-**この修正はgco実機で実際にXvfbが起動できるかまでは保証しない**（後述の
+**この修正はlinux-host実機で実際にXvfbが起動できるかまでは保証しない**（後述の
 `-force-vulkan`の懸念とは別問題）。
 
 **2. チャンクアップロード完了時の`renameSync`がクロスFSで失敗しうる（`routes/files.ts`）**
@@ -43,7 +43,7 @@ Linuxでのみ`xvfb-run <UnityPath> <args>`という形でUnityをラップし�
 ALCOMは.NET（Avalonia）製で、`Environment.SpecialFolder.LocalApplicationData`は
 Linuxでは`$XDG_DATA_HOME`（既定`~/.local/share`）に解決されるはずという類推で、
 Linux向け候補（`~/.local/share`・`~/.config`配下）を追加した。
-**未検証**: gco実機で実際のALCOM設定ファイルパスを確認できていない。ただし
+**未検証**: linux-host実機で実際のALCOM設定ファイルパスを確認できていない。ただし
 見つからない場合の失敗モードは「ユーザーレジストリの自動同期が0件になるだけ」で、
 手動でのレジストリURL追加という既存の代替手段があるため、fail-safeな設計にはなっている。
 
@@ -51,7 +51,7 @@ Linux向け候補（`~/.local/share`・`~/.config`配下）を追加した。
 
 `UNITY_EDITOR_PATH`のLinux例が`/usr/bin/unity-editor`だったが、Unity Hub経由の
 インストールでは実在しないパス（実際は`~/Unity/Hub/Editor/<version>/Editor/Unity`）。
-コメントのみの修正で実害はないが、gco実機セットアップ時の手間を減らすため修正した。
+コメントのみの修正で実害はないが、linux-host実機セットアップ時の手間を減らすため修正した。
 
 ### 既にOS非依存だった箇所（念のため確認したが変更不要）
 
@@ -67,9 +67,9 @@ Linux向け候補（`~/.local/share`・`~/.config`配下）を追加した。
 
 ### 実施しなかったこと・意図的に見送ったもの
 
-- `-force-vulkan`をgco向けに外す・条件分岐する、という変更は**行っていない**。
+- `-force-vulkan`をlinux-host向けに外す・条件分岐する、という変更は**行っていない**。
   Xvfb環境でVulkanが実際に動くかどうかは実機でしか判断できず、憶測で「動かないはず」と
   決めつけて変更すると、逆に元々動いていたケースを壊しかねない。実機検証の結果を見てから
   対応を決めるべき項目として`context.md`に残した
-- Unity Editor本体・`vrc-get`のgcoへのインストール作業自体は環境構築であり、
+- Unity Editor本体・`vrc-get`のlinux-hostへのインストール作業自体は環境構築であり、
   コードの多OS対応とは別スコープなので行っていない

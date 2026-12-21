@@ -2,7 +2,7 @@
 
 ## 2026-08-02
 
-検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj` /
+検証環境: linux-host / `~/Documents/git-cloned/sample-avatar-testproj` /
 シーン `Assets/Scene/base 1.unity` / Prefab `Assets/Amatousagi/Plum/Plum-edit-base.prefab`
 
 ### 1. 表示用の値を編集の初期値に使うと壊れる（実装前に見つけた設計上の問題）

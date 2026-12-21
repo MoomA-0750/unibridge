@@ -1,6 +1,6 @@
 # Findings — S4b パッケージのカタログ（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `context.md` 3章、進め方は `plan.md`。
 
 ---
@@ -126,13 +126,13 @@ $ 2本同時にPOST /api/vpm/registries/update-cache
 
 | 対象 | 控え | 最終状態 |
 |---|---|---|
-| `plum-avatar-testproj/Packages/vpm-manifest.json` | scratchpadにコピー | **sha256一致で元どおり**（`45a5c56d…`） |
+| `sample-avatar-testproj/Packages/vpm-manifest.json` | scratchpadにコピー | **sha256一致で元どおり**（`45a5c56d…`） |
 | `Packages/` の中身 | `ls` を控え | 一致（入れた3件は画面から削除した） |
 | `~/.local/bin/vrc-get` | mvで退避 | 戻した。`vrc-get 1.9.2` を確認 |
 | `~/.local/share/VRChatCreatorCompanion/` | — | 変更なし（`vrc-get update` のキャッシュ更新のみ） |
 
 ## 9. 実測できていないこと
 
-- **yanked（配布取り下げ）版の除外**。仕様にはあるが、gco実機の8リポジトリには
+- **yanked（配布取り下げ）版の除外**。仕様にはあるが、linux-host実機の8リポジトリには
   1件も無かったので、その経路は動かせていない（コードでは除いている）
 - Windowsでの `Repos/` の場所（`%LocalAppData%` 側）。Linuxでのみ確認

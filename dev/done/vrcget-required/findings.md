@@ -1,6 +1,6 @@
 # Findings — vrc-getを前提条件にする（実測）
 
-作業機: gco / 2026-08-12
+作業機: linux-host / 2026-08-12
 決定は `context.md` 3章、進め方は `plan.md`。
 
 ---
@@ -82,7 +82,7 @@ scratchpadへコピーして控え、sha256一致を確認してから消した�
 | `~/.unibridge/vpm-registries.json` | scratchpadにコピー（sha256一致を確認） | **削除**（ユーザーの依頼） |
 | `~/.local/bin/vrc-get` | mvで退避（3回） | 戻した。`vrc-get 1.9.2` が通ることを確認 |
 | `~/.local/share/VRChatCreatorCompanion/settings.json` | — | 変更なし（追加・削除は成功していない） |
-| `plum-avatar-testproj/Packages/vpm-manifest.json` | — | 変更なし（インストール操作はしていない） |
+| `sample-avatar-testproj/Packages/vpm-manifest.json` | — | 変更なし（インストール操作はしていない） |
 
 **検証中に実backendを一度落としてしまった**（`pkill -f` のパターンが自分の
 コマンドラインにも一致した）。`tsx watch` の監視下だったので、src に touch して

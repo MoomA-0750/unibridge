@@ -1,13 +1,13 @@
-# Findings（Phase 3「複数OS完全対応」タスク2: gco実機検証の作業ログ）
+# Findings（Phase 3「複数OS完全対応」タスク2: linux-host実機検証の作業ログ）
 
 ## 2026-07-31
 
-前提として、タスク1（to-fu上の静的監査）が残した3つの「実機検証待ち」項目を、
+前提として、タスク1（windows-host上の静的監査）が残した3つの「実機検証待ち」項目を、
 **推測ではなく実際に動かして**決着させることがこのセッションの目的。
 
 ---
 
-## 1. `-force-vulkan` + `xvfb-run` は gco で動く（修正不要）
+## 1. `-force-vulkan` + `xvfb-run` は linux-host で動く（修正不要）
 
 タスク1の`findings.md`には「Xvfbは GPU を提供しないヘッドレスXサーバーなので、
 Vulkanの初期化には lavapipe 等が必要。無ければUnity起動自体が失敗する可能性がある」
@@ -21,7 +21,7 @@ Vulkanの初期化には lavapipe 等が必要。無ければUnity起動自体�
   `/usr/share/vulkan/icd.d/` に **`lvp_icd`（lavapipe）を含む** ICD が揃っている
 - `xvfb-run -a vulkaninfo --summary` が Xvfb 配下で正常に列挙に成功
 
-そのうえで gco が列挙した物理デバイスは以下の3つ:
+そのうえで linux-host が列挙した物理デバイスは以下の3つ:
 
 ```
 [0] "Virtio-GPU Venus (Intel(R) UHD Graphics 630 (CFL GT2))" deviceType=1 (INTEGRATED_GPU)
@@ -29,7 +29,7 @@ Vulkanの初期化には lavapipe 等が必要。無ければUnity起動自体�
 [2] "llvmpipe (LLVM 22.1.8, 128 bits)"                       deviceType=4 (CPU)
 ```
 
-gcoはQEMU-KVM仮想マシンだが、**virtio-gpu の Venus パススルーによりホストの
+linux-hostはQEMU-KVM仮想マシンだが、**virtio-gpu の Venus パススルーによりホストの
 Intel UHD 630 が Vulkan デバイスとして見えている**。つまり「lavapipe による
 ソフトウェア描画に頼るしかない」という当初の懸念自体が外れており、
 ハードウェア実装が使える環境だった。
@@ -63,9 +63,9 @@ UNIBRIDGE_SMOKE_OK graphics=Vulkan name=Virtio-GPU Venus (Intel(R) UHD Graphics 
 Pro License: NO
 ```
 
-gcoではUnityのライセンス認証をしていないが、`-batchmode -executeMethod`は
+linux-hostではUnityのライセンス認証をしていないが、`-batchmode -executeMethod`は
 問題なく動作した。ログにこのエラーが出ていても**異常ではない**ので、
-今後gcoでログを見る際に誤診断しないよう記録しておく。
+今後linux-hostでログを見る際に誤診断しないよう記録しておく。
 
 ---
 
@@ -77,9 +77,9 @@ gcoではUnityのライセンス認証をしていないが、`-batchmode -execu
 `vrc-get repo add` を実行させて実際に設定ファイルを書かせ、パスを特定した:
 
 ```
-/home/mooma-0750/.local/share/VRChatCreatorCompanion/settings.json
-/home/mooma-0750/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json
-/home/mooma-0750/.local/share/VRChatCreatorCompanion/vrc-get/vcc-settings-backup.json
+/home/example-user/.local/share/VRChatCreatorCompanion/settings.json
+/home/example-user/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json
+/home/example-user/.local/share/VRChatCreatorCompanion/vrc-get/vcc-settings-backup.json
 ```
 
 **`findAlcomSettingsPath()`の第1候補と完全に一致**。タスク1の推測は正しかった。
@@ -89,7 +89,7 @@ JSONの構造も`AlcomSettings`型の期待どおり（`userRepos[]`に`name`/`l
 ```json
 "userRepos": [
   {
-    "localPath": "/home/mooma-0750/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json",
+    "localPath": "/home/example-user/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json",
     "name": "bd_",
     "url": "https://vpm.nadena.dev/vpm.json",
     "id": "dev.nadena.vpm",
@@ -105,19 +105,19 @@ backend経由でも end-to-end で確認済み（`GET /api/vpm/registries`）:
 
 ```json
 "vccRepos":[{"name":"bd_","url":"https://vpm.nadena.dev/vpm.json","builtin":false,
-             "localPath":"/home/mooma-0750/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json"}]
+             "localPath":"/home/example-user/.local/share/VRChatCreatorCompanion/Repos/dev.nadena.vpm.json"}]
 ```
 
-**注意**: この検証のため gco の ALCOM 設定に `bd_`(https://vpm.nadena.dev/vpm.json) を
+**注意**: この検証のため linux-host の ALCOM 設定に `bd_`(https://vpm.nadena.dev/vpm.json) を
 1件追加した状態のまま残してある（実用上も有用なので削除していない）。
 
 ---
 
 ## 3. `vrc-get`のPATH解決はそのまま機能する（修正不要）
 
-gcoには cargo が無かったため、Rustツールチェーンを入れずに
+linux-hostには cargo が無かったため、Rustツールチェーンを入れずに
 **GitHub Releases の musl 静的ビルド**を`~/.local/bin/vrc-get`に配置した
-（`x86_64-unknown-linux-musl-vrc-get`、v1.9.2 = to-fuと同一バージョン）。
+（`x86_64-unknown-linux-musl-vrc-get`、v1.9.2 = windows-hostと同一バージョン）。
 
 `findVrcget()`は「①PATH上の`vrc-get`/`vrc-get.exe` → ②`~/.cargo/bin/vrc-get`」の順で
 探す実装。`~/.local/bin`はFedoraの標準ログインPATHに含まれるため、**①で解決される**:
@@ -131,11 +131,11 @@ backend経由でも確認（`GET /api/vpm/status` → `{"engine":"vrc-get",...}`
 
 ---
 
-## 4. EXDEV修正は gco で「実際に必要」だった（タスク1の修正が正しかったことの確認）
+## 4. EXDEV修正は linux-host で「実際に必要」だった（タスク1の修正が正しかったことの確認）
 
 タスク1は`routes/files.ts`のチャンクアップロード完了処理に EXDEV フォールバックを
 入れていたが、これは「Linuxでは/tmpが別マウントであることが多い」という一般論に
-基づく予防的修正だった。gcoで実際にどうかを確認した:
+基づく予防的修正だった。linux-hostで実際にどうかを確認した:
 
 ```
 /tmp   → tmpfs        (device id 41)
@@ -151,7 +151,7 @@ rename threw code = EXDEV
 fallback OK, bytes = [137, 80, 78, 71, 1, 2, 3]   ← copyFileSync+unlinkSync でバイト列も保持
 ```
 
-つまり**この修正が無ければ gco では全てのチャンクアップロードが失敗していた**。
+つまり**この修正が無ければ linux-host では全てのチャンクアップロードが失敗していた**。
 タスク1の予防的修正は結果的に必須の修正だった。
 
 ---
@@ -181,7 +181,7 @@ Xvfb配下でも黒画面にならず、空のグラデーション・地面・�
 ### Windows固有だった「ウォッチャーロック」は Linux では起きない
 
 Phase 1タスク3で発見された「vrc-get実行中にWindowsで`Access is denied`になる」
-「Unity実行中にEBUSYのログノイズが出る」現象について、gcoのbackendログを検索したところ
+「Unity実行中にEBUSYのログノイズが出る」現象について、linux-hostのbackendログを検索したところ
 `EBUSY`/`EACCES`/`Access is denied`の出現は**0件**だった。
 `withWatcherPaused()`は Windows のために必要な措置であり、Linuxでは不要（が、
 あっても害は無い）ということが確認できた。
@@ -211,7 +211,7 @@ PROBE light=Directional intensity=1 color=RGBA(1,0.957,0.839,1) enabled=True
 そのプローブが黒」というUnityの仕様。**Windowsでも同じ状態のプロジェクトなら
 同様に黒くなる**ため、多OS対応の問題ではない。
 
-to-fuでの実アバター撮影（Phase 1タスク5）が正常だったのは、実プロジェクトが
+windows-hostでの実アバター撮影（Phase 1タスク5）が正常だったのは、実プロジェクトが
 ライティング情報を持っていたため。**今回の`gco-testproj`が素のプロジェクトである
 ことに起因する現象**であり、コード修正は行っていない。
 
@@ -223,15 +223,15 @@ to-fuでの実アバター撮影（Phase 1タスク5）が正常だったのは�
 
 ---
 
-## 7. 実アバタープロジェクトでの追加検証（セッション後半、ユーザーがgcoにクローン後）
+## 7. 実アバタープロジェクトでの追加検証（セッション後半、ユーザーがlinux-hostにクローン後）
 
-ユーザーが gco に実アバタープロジェクト `plum-avatar`（to-fu の `phase0-testproj` の
-元になったものと同じ）をクローンしたため、to-fu と同じ流儀で
+ユーザーが linux-host に実アバタープロジェクト `sample-avatar`（windows-host の `phase0-testproj` の
+元になったものと同じ）をクローンしたため、windows-host と同じ流儀で
 **`.git`を除いてコピー → `git init`し直した使い捨てプロジェクト**
-`~/Documents/git-cloned/plum-avatar-testproj` を作成し、検証をやり直した。
+`~/Documents/git-cloned/sample-avatar-testproj` を作成し、検証をやり直した。
 
 - コピー後 185MB / 追跡ファイル 7069件 / `Library/`は`.gitignore`済み
-- Unity 2022.3.22f1（gcoのEditorと一致）
+- Unity 2022.3.22f1（linux-hostのEditorと一致）
 - VRChat Avatars SDK 3.10.4・Modular Avatar・lilToon・FaceEmo 等 11パッケージ
 - `Assets/Editor/UnibridgeTools.cs` を配置して初回コミット
 
@@ -252,7 +252,7 @@ lilToonのシェーダー・テクスチャ・髪や衣装の色すべて正常�
 submit 07:37:20 → completed 271秒後（約4分31秒）
 ```
 
-Phase 0 が to-fu で記録した「初回約5分」とほぼ一致する。gco（仮想マシン）でも
+Phase 0 が windows-host で記録した「初回約5分」とほぼ一致する。linux-host（仮想マシン）でも
 同等の時間で完了しており、**冷起動時間に関してOS/マシン間の大きな差は無い**。
 
 2回目以降（Library温存）の`hierarchy-dump`は**25秒以内**に完了しており、
@@ -276,12 +276,12 @@ nadena.dev.ndmf            → "Non-Destructive Modular Framework"
 nadena.dev.modular-avatar  → "Modular Avatar"
 ```
 
-と解決された。**つまりコードの不具合ではなく、gcoにレジストリが未登録だっただけ**。
+と解決された。**つまりコードの不具合ではなく、linux-hostにレジストリが未登録だっただけ**。
 同時に、`syncAlcomRepos()`が Linux の `~/.local/share/.../settings.json` を読んで
 レポジトリを取り込む経路が end-to-end で動くことも確認できた（`2.`の裏取り）。
 
 残りがIDのままなのは lilxyzw / azukimochi / suzuryg / anatawa12 / hai-vr の
-各レポジトリが gco に登録されていないため（to-fu には登録済みだったと思われる）。
+各レポジトリが linux-host に登録されていないため（windows-host には登録済みだったと思われる）。
 
 ### 7-4. Git操作も実プロジェクトで正常
 
@@ -372,12 +372,12 @@ JSON生成にする、等）を伴い、Phase 2の受け入れ条件の見直し
 
 - **Hierarchyの深さ11以上の切り捨て（上記8）**: 既存バグだがスコープ外のため未修正。
   次タスク候補として申し送り
-- **`docker:up`のpodman対応**: gcoにはdockerが無く`pnpm docker:up`は動かない。
+- **`docker:up`のpodman対応**: linux-hostにはdockerが無く`pnpm docker:up`は動かない。
   今回はpodmanで直接コンテナを起動して回避した。`package.json`のスクリプトを
   podman対応にする（`podman compose`へのフォールバック等）のは**多OS対応として
   検討に値するが、今回のタスク1が挙げた3項目には含まれておらず、スコープ外**と
   判断して手を付けていない。次のタスク候補として申し送る
-- **frontend（Next.js）のgcoでの起動確認**: backendのAPIレベルまでで、
+- **frontend（Next.js）のlinux-hostでの起動確認**: backendのAPIレベルまでで、
   ブラウザからの操作確認は行っていない
 - **Unity冷起動中のUI体験（SSE進捗表示）**: 冷起動の所要時間そのものは実測できたが
   （4分31秒）、その間ブラウザUIがどう見えるかは未確認（frontend未起動のため）
