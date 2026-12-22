@@ -1,12 +1,12 @@
 ﻿# Windows のインストーラー（unibridge-setup-*.exe）を組む。Windows で動かす（WinUI 3 と Inno Setup は Windows でしか組めない）。
-#   使い方: pwsh -File build-win.ps1 -Work C:\Temp\unibridge-build -NodeZip <node-win-x64.zip> -RedisZip <Redis-...-msys2.zip> [-AppVer 0.1.6] [-BuildId yyyyMMddHHmm] [-Log <file>]
+#   使い方: pwsh -File build-win.ps1 -Work C:\Temp\unibridge-build -NodeZip <node-win-x64.zip> -RedisZip <Redis-...-msys2.zip> [-AppVer 0.1.7] [-BuildId yyyyMMddHHmm] [-Log <file>]
 # 手順: stage-win.ps1（node・redis・backend・画面・unity-editor・tool-data）→ app\ を dotnet publish（self-contained）して木に足す → ISCC
 # 出来る物: <Work>\dist\unibridge-setup-<版>-<BuildId>.exe（ログの最後に SETUP=<パス>）
 param(
   [Parameter(Mandatory)][string]$Work,
   [Parameter(Mandatory)][string]$NodeZip,
   [Parameter(Mandatory)][string]$RedisZip,
-  [string]$AppVer = "0.1.6",
+  [string]$AppVer = "0.1.7",
   [string]$BuildId = (Get-Date -Format "yyyyMMddHHmm"),
   [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 )
