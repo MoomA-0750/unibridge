@@ -20,6 +20,7 @@ import { PreviewTabPanel } from "./PreviewTabPanel";
 import { withPanelBoundary } from "./PanelErrorBoundary";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
+import { latestUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
@@ -502,6 +503,14 @@ function toolPanel(id: UnityToolId) {
   return ToolDockPanel;
 }
 
+// These panels need live Unity data or run operations in the editor. Keep their
+// contents mounted so requests, selection and pending edits survive startup.
+const unityDependentPanels = new Set([
+  "preview", "game", "hierarchy", "inspector", "menus", "editorWindows",
+  "toolAdapters", "upload", "unityWindow", "unityInspector", "unityPreview",
+  "animator", "animation", "timeline", "bake", ...Object.keys(UNITY_TOOL_WINDOWS),
+]);
+
 // ★1枚が落ちても（開いたときに読む chunk が取れない等）、ほかのパネルとエディターは使えるままにする
 export const panelComponents = guardPanels({
   project: ProjectDockPanel,
@@ -543,8 +552,36 @@ export const panelComponents = guardPanels({
   packageManager: toolPanel("packageManager"),
 });
 
+function withUnityStartupNotice(Inner: ComponentType<IDockviewPanelProps>, panelId: string) {
+  const mixed = ["upload", "toolAdapters", "bake"].includes(panelId);
+  function StartupAwarePanel(props: IDockviewPanelProps) {
+    const t = useT();
+    const { current } = useProjectContext();
+    const [starting, setStarting] = useState(() => latestUnityStatus()?.state === "starting");
+    useUnityStatusFeed((status) => setStarting(status?.state === "starting"));
+    const waiting = Boolean(current && starting);
+    return (
+      <div className={styles.unityStartupPanel}>
+        {waiting && (
+          <div className={`${styles.unityStartupNotice} ${mixed ? "" : styles.unityStartupOverlay}`} role="status">
+            <span className={styles.uploadStepSpinner} aria-hidden="true" />
+            <span>{t("unity.startup_wait")}</span>
+          </div>
+        )}
+        <div className={styles.unityStartupContent} inert={waiting && !mixed}>
+          <Inner {...props} />
+        </div>
+      </div>
+    );
+  }
+  StartupAwarePanel.displayName = `StartupAware(${Inner.displayName ?? Inner.name})`;
+  return StartupAwarePanel;
+}
+
 function guardPanels<T extends Record<string, ComponentType<IDockviewPanelProps>>>(map: T): T {
-  return Object.fromEntries(Object.entries(map).map(([k, C]) => [k, withPanelBoundary(C)])) as T;
+  return Object.fromEntries(Object.entries(map).map(([k, C]) => [
+    k, withPanelBoundary(unityDependentPanels.has(k) ? withUnityStartupNotice(C, k) : C),
+  ])) as T;
 }
 
 export type PanelId = keyof typeof panelComponents;

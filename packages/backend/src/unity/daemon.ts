@@ -1,5 +1,6 @@
 import { perfRecord } from "../perf/trace.js";
-import { execFileSync, spawn } from "child_process";
+import { execFile, execFileSync, spawn } from "child_process";
+import { promisify } from "node:util";
 import { cacheServerArgs } from "./cache-server.js";
 import crypto from "crypto";
 import { CodedError } from "../api-errors.js";
@@ -964,9 +965,9 @@ function createDaemon() {
    *
    * @returns 掴んでいるプロセスと、**それがunibridgeの起動した常駐かどうか**
    */
-  function findLockHolder(
+  async function findLockHolder(
     projectPath: string
-  ): { pid: number; ours: boolean; orphanGroup?: number } | null {
+  ): Promise<{ pid: number; ours: boolean; orphanGroup?: number } | null> {
     if (os.platform() === "win32") return findLockHolderWin32(projectPath);
     const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
     let pid = 0;
@@ -1018,14 +1019,15 @@ function createDaemon() {
    *   「another Unity instance is running with this project open」で起動できなかった（2026-11-19、検証用アバタープロジェクト）。
    *   うちが起動した常駐（-executeMethod UnibridgeTools.StartDaemon）だけを「うちの」とする
    */
-  function findLockHolderWin32(projectPath: string): { pid: number; ours: boolean } | null {
+  async function findLockHolderWin32(projectPath: string): Promise<{ pid: number; ours: boolean } | null> {
     let list: { ProcessId: number; CommandLine: string | null }[] = [];
     try {
-      const out = execFileSync(
+      const { stdout } = await promisify(execFile)(
         "powershell",
         ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
         { encoding: "utf-8", timeout: 15000, windowsHide: true },
-      ).trim();
+      );
+      const out = stdout.trim();
       if (!out) return null;
       const parsed = JSON.parse(out) as typeof list | (typeof list)[number];
       list = Array.isArray(parsed) ? parsed : [parsed];
@@ -1055,7 +1057,9 @@ function createDaemon() {
     // **`abort()` する**。SIGKILLされるのと違い、これはmacOSにクラッシュとして
     // 記録され、以降Unityを開くたびに「前回異常終了しました」のダイアログが出る。
     // ここで気づけば、そのダイアログを出さずに済む
-    const holder = findLockHolder(projectPath);
+    const lockCheckStartedAt = Date.now();
+    const holder = await findLockHolder(projectPath);
+    reportLog("unity", `[UnityDaemon] Project lock check: ${Date.now() - lockCheckStartedAt}ms`);
     if (holder?.ours) {
       // うちが起動した常駐が記録から外れて残っていた（backendの再起動など）。
       // 落として構わない
@@ -1310,7 +1314,7 @@ function createDaemon() {
         else reportLog("unity", msg);
       }
 
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 250));
     }
     stopDialogs();
     stopAdbWatch();

@@ -5,11 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   fetchProjects,
-  fetchUnityStatus,
   openProjectInUnity,
   setCurrentProject,
 } from "@/lib/api";
 import type { Project } from "@/lib/types";
+import { refreshUnityStatus } from "@/lib/unity-status-feed";
 import { ProjectContext } from "../../context/ProjectContext";
 import {
   AutoPreviewProvider,
@@ -61,12 +61,13 @@ function UnityOpener({ project }: { project: Project }) {
 
     void (async () => {
       try {
-        const status = await fetchUnityStatus();
+        const status = await refreshUnityStatus();
         const alreadyOpen =
           status.state === "running" && status.projectName === project.name;
         if (alreadyOpen) return;
         const res = await openProjectInUnity();
         followCapture(res.jobId);
+        void refreshUnityStatus().catch(() => {});
       } catch {
         // 起動の失敗はプレビューパネル側（followCapture経由）か、
         // 実際に操作したときのエラー表示で出る。ここでは黙って諦める

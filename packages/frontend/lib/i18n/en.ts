@@ -969,6 +969,7 @@ export const en: Record<keyof typeof ja, string> = {
   "unity.activity.vrchat": "talking to VRChat",
   "unity.activity.import": "importing",
   "unity.activity.other": "busy",
+  "unity.startup_wait": "Waiting for Unity to start. Content will appear when Unity is ready.",
   "unity.busy_notice.upload": "Unity is working on the upload. This will show again when it finishes.",
   "unity.busy_notice.check": "Unity is running the VRChat SDK checks. This will show again when it finishes.",
   "unity.busy_notice.fix": "Unity is applying Auto Fix. This will show again when it finishes.",

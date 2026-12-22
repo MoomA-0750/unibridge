@@ -1000,6 +1000,7 @@ export const ja = {
   "unity.activity.vrchat": "VRChat とやりとり中",
   "unity.activity.import": "インポート中",
   "unity.activity.other": "別の処理中",
+  "unity.startup_wait": "Unity の起動を待っています。起動が完了すると表示されます。",
   "unity.busy_notice.upload": "Unity はアップロードの処理をしています。終わったら、ここにまた表示します",
   "unity.busy_notice.check": "Unity は VRChat SDK の検査をしています。終わったら、ここにまた表示します",
   "unity.busy_notice.fix": "Unity は Auto Fix で問題を直しています。終わったら、ここにまた表示します",

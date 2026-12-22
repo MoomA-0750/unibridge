@@ -34,7 +34,7 @@ function schedule(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   if (subscribers.size === 0 || !visible()) return;
-  const fast = [...subscribers].some((s) => s.fast);
+  const fast = latest?.state === "starting" || [...subscribers].some((s) => s.fast);
   timer = setTimeout(() => void refreshUnityStatus().catch(() => {}), fast ? FAST_POLL_MS : POLL_MS);
 }
 
