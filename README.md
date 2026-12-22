@@ -35,7 +35,7 @@ Windows では WinUI 3 の常駐アプリを利用できます。Web 画面、�
 
 インストーラーは [GitHub Releases](https://github.com/MoomA-0750/unibridge/releases) からダウンロードできます（現在はベータ版です）。
 
-- 最新ベータ版: [unibridge-setup-0.1.7-202612221345.exe](https://github.com/MoomA-0750/unibridge/releases/download/v0.1.7-beta/unibridge-setup-0.1.7-202612221345.exe)（[リリースノート](https://github.com/MoomA-0750/unibridge/releases/tag/v0.1.7-beta)）
+- 最新ベータ版: [unibridge-setup-0.1.7-202612221723.exe](https://github.com/MoomA-0750/unibridge/releases/download/v0.1.7-beta/unibridge-setup-0.1.7-202612221723.exe)（[リリースノート](https://github.com/MoomA-0750/unibridge/releases/tag/v0.1.7-beta)）
 
 インストーラー `unibridge-setup-*.exe` を実行すると、通常は管理者権限なしで `%LOCALAPPDATA%\Programs\unibridge` にインストールされます。更新も同じ手順で行います。
 
