@@ -33,6 +33,10 @@ Unity が動く PC に unibridge をセットアップし、同じ LAN や Tails
 
 Windows では WinUI 3 の常駐アプリを利用できます。Web 画面、バックエンド、Redis の起動・停止と設定をまとめて管理します。
 
+インストーラーは [GitHub Releases](https://github.com/MoomA-0750/unibridge/releases) からダウンロードできます（現在はベータ版です）。
+
+- 最新ベータ版: [unibridge-setup-0.1.7-202612221345.exe](https://github.com/MoomA-0750/unibridge/releases/download/v0.1.7-beta/unibridge-setup-0.1.7-202612221345.exe)（[リリースノート](https://github.com/MoomA-0750/unibridge/releases/tag/v0.1.7-beta)）
+
 インストーラー `unibridge-setup-*.exe` を実行すると、通常は管理者権限なしで `%LOCALAPPDATA%\Programs\unibridge` にインストールされます。更新も同じ手順で行います。
 
 Unity と vrc-get を別途用意し、アプリの設定で Unity プロジェクトの保存先と Unity Editor の実行ファイルを指定してください。起動したらブラウザで **http://localhost:3000** を開きます。
