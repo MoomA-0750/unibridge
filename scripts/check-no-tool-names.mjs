@@ -157,6 +157,34 @@ const ALLOW = [
       "型名をデータに出す道は backend からアップロードの引数に渡すことになり、アップロードの経路を変える危険に見合わないので見送った",
   },
   {
+    file: "packages/backend/assistant/evals/run.mjs",
+    match: /Enable Previews\|NDM Framework/,
+    why:
+      "評価用ハーネスが、変えさせる流し方で自動許可してよい安全な操作（プレビューを入れる）を見分けるため。" +
+      "製品の振る舞いではなく、評価シナリオ側の許可判定で、データに移すと評価の前提が利用者環境で変わってしまう",
+  },
+  {
+    file: "packages/frontend/app/components/HierarchyPanel.tsx",
+    match: /FACEEMO_(LAUNCH_MENU|WINDOW_TYPE)|FaceEmo が、アバターの行/,
+    why:
+      "Unity 側（UnibridgeFaceEmoLaunch.cs）のメニュー名と、起動ボタンを出すか決める型名を映しているだけ。" +
+      "両側で同じ文字列でないとボタンが繋がらず、型が無いプロジェクトではボタン自体が出ない",
+  },
+  {
+    file: "unity-editor/UnibridgeFaceEmoLaunch.cs",
+    match: /FaceEmoLaunchMenu = |Suzuryg\.FaceEmo\./,
+    why:
+      "選んだアバターで顔の表情の編集画面を開く機能そのもの。型は名前で探し、入っていなければメニューは押せない。" +
+      "非公開の関数を順に呼ぶ手順が reflection で、データで書けない",
+  },
+  {
+    file: "unity-editor/UnibridgeShapeChangerRender.cs",
+    match: /"ModularAvatarShapeChanger"|NDMF が描く/,
+    why:
+      "シェイプキーの上書きを画面の描画に反映するため、型名で探して直列化された欄を読む。" +
+      "無ければ一覧が空なだけで描画は続く。どの欄を読むかが型ごとの読み方で、データで書けない",
+  },
+  {
     file: "unity-editor/UnibridgeValues.cs",
     match: /ModularAvatar(Controls|ShapeChanger|ObjectToggle)|Modular Avatar (Shape Changer|Object Toggle)/,
     why:
